@@ -100,9 +100,10 @@ fi
 
 config_tmp=$(mktemp)
 sed \
-    -e 's|^[[:space:]]*"tls_cert_file"[[:space:]]*:.*|  "tls_cert_file": "/etc/dnstrust-admin/tls/server.crt",|' \
-    -e 's|^[[:space:]]*"tls_key_file"[[:space:]]*:.*|  "tls_key_file": "/etc/dnstrust-admin/tls/server.key"|' \
+    -e 's|\("tls_cert_file"[[:space:]]*:[[:space:]]*\)"[^"]*"|\1"/etc/dnstrust-admin/tls/server.crt"|' \
+    -e 's|\("tls_key_file"[[:space:]]*:[[:space:]]*\)"[^"]*"|\1"/etc/dnstrust-admin/tls/server.key"|' \
     /etc/dnstrust-admin/config.json > "$config_tmp"
+"$(artifact_path dnstrust-admin)" validate-config -config "$config_tmp" >/dev/null
 install -o root -g dnstrust-admin -m 0640 "$config_tmp" /etc/dnstrust-admin/config.json
 rm -f "$config_tmp"
 

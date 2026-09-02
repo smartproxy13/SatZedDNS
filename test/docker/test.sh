@@ -93,7 +93,7 @@ systemctl is-active --quiet nftables.service && {
     exit 1
 }
 IP=$(hostname -I | awk "{print \$1}")
-/usr/local/sbin/dnstrust-admin version | grep -q "0.11.0" || {
+/usr/local/sbin/dnstrust-admin version | grep -q "0.11.1" || {
     echo "unexpected dashboard version" >&2
     exit 1
 }
