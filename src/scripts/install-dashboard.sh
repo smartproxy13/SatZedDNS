@@ -115,7 +115,7 @@ done
 
 nft -c -f /etc/nftables.conf
 systemctl daemon-reload
-systemctl reload nftables.service
+echo "Host firewall state was not changed by the dashboard installer."
 systemctl enable --now dnstrust-admin-collect.timer
 systemctl enable --now dnstrust-admin-worker.path
 systemctl start dnstrust-admin-collect.service

@@ -59,31 +59,40 @@ for command in ldconfig runuser unbound-anchor sshd nft systemctl dig; do
     }
 done
 
-is_lxc() {
-    if command -v systemd-detect-virt >/dev/null 2>&1; then
-        test "$(systemd-detect-virt --container 2>/dev/null || true)" = lxc && return 0
-    fi
-    grep -qa 'container=lxc' /proc/1/environ 2>/dev/null && return 0
-    return 1
+case "$(uname -m)" in
+    x86_64|amd64) ;;
+    *)
+        echo "unsupported architecture: $(uname -m); this release contains Linux amd64 binaries" >&2
+        exit 1
+        ;;
+esac
+
+test -d /run/systemd/system || {
+    echo "systemd is not running as PID 1; boot the host normally before installing ZetDNS" >&2
+    exit 1
 }
 
-if is_lxc; then
-    nft list tables >/dev/null 2>&1 || {
-        echo "LXC detected but nftables is not usable; enable NET_ADMIN / privileged container first" >&2
-        exit 1
-    }
-else
-    systemctl list-unit-files qemu-guest-agent.service >/dev/null 2>&1 || {
-        echo "qemu-guest-agent.service is missing; install qemu-guest-agent first" >&2
-        exit 1
-    }
-fi
+nft list tables >/dev/null 2>&1 || {
+    echo "nftables is not usable; containers need NET_ADMIN, while VM/bare metal need a working nftables kernel" >&2
+    exit 1
+}
 
-IN_LXC=no
-is_lxc && IN_LXC=yes || true
-if test "$IN_LXC" = yes; then
-    echo "LXC detected: skipping qemu-guest-agent and getty units"
+VIRTUALIZATION=bare-metal
+if command -v systemd-detect-virt >/dev/null 2>&1; then
+    detected=$(systemd-detect-virt 2>/dev/null || true)
+    test -z "$detected" || test "$detected" = none || VIRTUALIZATION=$detected
 fi
+echo "Platform detected: $VIRTUALIZATION"
+case "$VIRTUALIZATION" in
+    kvm|qemu)
+        systemctl list-unit-files qemu-guest-agent.service >/dev/null 2>&1 || \
+            echo "Optional: install qemu-guest-agent for KVM/Proxmox host integration."
+        ;;
+    vmware)
+        systemctl list-unit-files open-vm-tools.service >/dev/null 2>&1 || \
+            echo "Optional: install open-vm-tools for VMware host integration."
+        ;;
+esac
 
 # Preserve both the current Whitelist and the retired Local overrides file.
 # Older dashboard versions wrote identical `local-zone ... whitelist` records
@@ -145,7 +154,13 @@ install -o root -g root -m 0644 "$(artifact_path dnstrust-unbound.service)" /etc
 install -o root -g root -m 0644 "$(artifact_path unbound-blacklist-update.service)" /etc/systemd/system/unbound-blacklist-update.service
 install -o root -g root -m 0644 "$(artifact_path unbound-blacklist-update.timer)" /etc/systemd/system/unbound-blacklist-update.timer
 install -o root -g root -m 0644 "$(artifact_path unbound-blacklist-update.env)" /etc/default/unbound-blacklist-update
-install -o root -g root -m 0644 "$(artifact_path nftables.conf)" /etc/nftables.conf
+NFTABLES_CONFIG_CREATED=no
+if test ! -e /etc/nftables.conf; then
+    install -o root -g root -m 0644 "$(artifact_path nftables.conf)" /etc/nftables.conf
+    NFTABLES_CONFIG_CREATED=yes
+else
+    echo "Keeping existing host firewall: /etc/nftables.conf"
+fi
 install -d -o root -g root -m 0755 /etc/systemd/resolved.conf.d
 install -o root -g root -m 0644 "$(artifact_path disable-stub.conf)" /etc/systemd/resolved.conf.d/disable-stub.conf
 
@@ -177,11 +192,6 @@ rm -f /etc/unbound/local.conf
 /usr/sbin/nft -c -f /etc/nftables.conf
 
 systemctl daemon-reload
-systemctl set-default multi-user.target
-if test "$IN_LXC" = no; then
-    systemctl enable getty@tty1.service serial-getty@ttyS0.service
-    systemctl enable --now qemu-guest-agent.service
-fi
 if systemctl list-unit-files systemd-resolved.service >/dev/null 2>&1; then
     systemctl restart systemd-resolved.service
 else
@@ -189,7 +199,13 @@ else
 fi
 systemctl enable --now dnstrust-unbound.service
 systemctl enable --now unbound-blacklist-update.timer
-systemctl enable --now nftables.service
+if systemctl is-active --quiet nftables.service; then
+    echo "Existing nftables service remains active; its configuration was not replaced."
+elif test "$NFTABLES_CONFIG_CREATED" = yes; then
+    echo "ZetDNS nftables template installed but not activated; host firewall state remains unchanged."
+else
+    echo "Existing /etc/nftables.conf is inactive and was left unchanged."
+fi
 systemctl reload ssh.service
 
 echo "Fresh DNS Trust baseline installed"

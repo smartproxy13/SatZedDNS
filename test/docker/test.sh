@@ -52,6 +52,12 @@ echo "==> Copying bundle"
 docker exec "$CONTAINER" rm -rf /tmp/dnstrust-release
 docker cp "$PROJECT_ROOT" "$CONTAINER:/tmp/dnstrust-release"
 
+echo "==> Seeding a host-owned firewall configuration"
+docker exec "$CONTAINER" sh -c '
+printf "%s\n" "#!/usr/sbin/nft -f" "# host-owned-firewall-sentinel" > /etc/nftables.conf
+systemctl disable --now nftables.service >/dev/null 2>&1 || true
+'
+
 echo "==> Seeding a legacy Local overrides entry"
 docker exec "$CONTAINER" sh -c '
 mkdir -p /etc/unbound
@@ -69,11 +75,23 @@ fi
 echo "==> Verifying services and behavior"
 docker exec "$CONTAINER" sh -c '
 set -eu
+test ! -e /lib/systemd/system/qemu-guest-agent.service || {
+    echo "test image unexpectedly contains qemu-guest-agent" >&2
+    exit 1
+}
 for u in dnstrust-unbound.service dnstrust-admin.service \
          dnstrust-admin-collect.timer dnstrust-admin-worker.path \
-         unbound-blacklist-update.timer nftables.service; do
+         unbound-blacklist-update.timer; do
     systemctl is-active "$u" >/dev/null || { echo "service not active: $u" >&2; exit 1; }
 done
+grep -q "host-owned-firewall-sentinel" /etc/nftables.conf || {
+    echo "host firewall configuration was overwritten" >&2
+    exit 1
+}
+systemctl is-active --quiet nftables.service && {
+    echo "inactive host firewall service was unexpectedly activated" >&2
+    exit 1
+}
 IP=$(hostname -I | awk "{print \$1}")
 /usr/local/sbin/dnstrust-admin version | grep -q "0.11.0" || {
     echo "unexpected dashboard version" >&2

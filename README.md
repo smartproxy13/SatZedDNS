@@ -28,8 +28,11 @@ zetDNS tidak menggunakan RPZ untuk memblokir situs dari daftar domain komdigi ya
 
 - Debian 12 (bookworm) versi 64-bit (x86_64)
 - Server dijalankan sebagai **root**
-- Jika dipasang di **VM/KVM/Proxmox VM**: pasang `qemu-guest-agent`
-- Jika dipasang di **Proxmox LXC**: `nftables` **wajib bisa dipakai** di dalam container (kalau tidak, installer akan gagal)
+- Berjalan pada bare metal atau VM VMware, KVM/Proxmox, Hyper-V, dan
+  VirtualBox. Guest agent hypervisor bersifat opsional dan tidak dibutuhkan
+  oleh DNS.
+- Untuk container/LXC, `nftables` wajib bisa dipakai dan container harus
+  mempunyai capability `NET_ADMIN`.
 
 **Dependensi yang harus sudah terpasang** di server:
 
@@ -39,7 +42,6 @@ zetDNS tidak menggunakan RPZ untuk memblokir situs dari daftar domain komdigi ya
 | `openssh-server` | Akses SSH |
 | `nftables` | Firewall |
 | `unbound-anchor` | Keamanan DNSSEC |
-| `qemu-guest-agent` | Agen mesin virtual (hanya untuk VM/KVM) |
 | `dnsutils` | Alat tes DNS (`dig`) |
 | `curl` dan `openssl` | Download & sertifikat |
 | `git` | Untuk clone repository |
@@ -49,7 +51,7 @@ Cara menginstal dependensi di Debian:
 ```sh
 apt update
 apt install -y systemd openssh-server nftables unbound-anchor \
-    qemu-guest-agent dnsutils curl openssl git
+    dnsutils curl openssl ca-certificates libevent-2.1-7 git
 ```
 
 > Catatan: `blcreate`, `unbound`, dan `dnstrust-admin` sudah disertakan dalam project ini, tidak perlu diinstal manual.
@@ -85,7 +87,16 @@ Sebagai root:
 
 Instalasi selesai. Server DNS langsung aktif dan dashboard bisa dibuka.
 
-> Catatan LXC Proxmox: installer akan otomatis melewati `qemu-guest-agent` dan `getty`, tetap mewajibkan `nftables` bisa dijalankan di dalam container, dan akan melewati restart `systemd-resolved` jika service itu memang tidak ada.
+Installer tidak mengubah target boot, console/getty, atau guest agent. Pada
+VMware, `open-vm-tools` boleh dipasang untuk integrasi hypervisor tetapi bukan
+syarat ZetDNS. Pada KVM/Proxmox hal yang sama berlaku untuk
+`qemu-guest-agent`.
+
+Jika `/etc/nftables.conf` sudah ada, installer mempertahankan file tersebut.
+Pada sistem fresh tanpa file itu, template ZetDNS hanya disalin. Installer
+tidak mengaktifkan, mematikan, atau me-reload firewall host. Pastikan firewall
+milik server mengizinkan UDP/TCP 53, TCP 9080, serta SSH dari jaringan
+administrator.
 
 
 ## Cara Menggunakan
