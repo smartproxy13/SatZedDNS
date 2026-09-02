@@ -52,6 +52,12 @@ echo "==> Copying bundle"
 docker exec "$CONTAINER" rm -rf /tmp/dnstrust-release
 docker cp "$PROJECT_ROOT" "$CONTAINER:/tmp/dnstrust-release"
 
+echo "==> Seeding a legacy Local overrides entry"
+docker exec "$CONTAINER" sh -c '
+mkdir -p /etc/unbound
+printf "%s\n" '\''local-zone: "legacy-override.example." whitelist'\'' > /etc/unbound/local.conf
+'
+
 echo "==> Running install.sh"
 if ! docker exec "$CONTAINER" sh -c \
     "cd /tmp/dnstrust-release && printf '%s\n' '$ADMIN_PASSWORD' | script -qec './install.sh' /dev/null"; then
@@ -69,11 +75,27 @@ for u in dnstrust-unbound.service dnstrust-admin.service \
     systemctl is-active "$u" >/dev/null || { echo "service not active: $u" >&2; exit 1; }
 done
 IP=$(hostname -I | awk "{print \$1}")
+/usr/local/sbin/dnstrust-admin version | grep -q "0.11.0" || {
+    echo "unexpected dashboard version" >&2
+    exit 1
+}
 dig @"$IP" example.com A +short +time=5 +tries=1 | grep -q . || { echo "dns resolution failed" >&2; exit 1; }
 code=$(curl -sk -o /dev/null -w "%{http_code}" "https://$IP:9080/login")
 test "$code" = 200 || { echo "dashboard unreachable (http $code)" >&2; exit 1; }
 /usr/local/sbin/verify-dnstrust-hot-remap | grep -q "^PASS hot-remap " || {
     echo "CDB hot-remap verification failed" >&2
+    exit 1
+}
+grep -Fqx '\''local-zone: "legacy-override.example." whitelist'\'' /etc/unbound/whitelist.conf || {
+    echo "legacy Local overrides entry was not migrated" >&2
+    exit 1
+}
+test ! -e /etc/unbound/local.conf || {
+    echo "retired local.conf still exists" >&2
+    exit 1
+}
+! grep -q '\''/etc/unbound/local.conf'\'' /etc/unbound/unbound.conf || {
+    echo "retired local.conf is still included" >&2
     exit 1
 }
 echo "ALL CHECKS PASSED"

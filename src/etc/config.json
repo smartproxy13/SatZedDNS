@@ -7,7 +7,6 @@
   "unbound_checkconf": "/usr/local/sbin/unbound-checkconf",
   "unbound_config": "/etc/unbound/unbound.conf",
   "block_config": "/etc/unbound/lamanlabuh.conf",
-  "local_config": "/etc/unbound/local.conf",
   "hosts_config": "/etc/unbound/hosts.conf",
   "module_config": "/etc/unbound/module-config.conf",
   "nftables_config": "/etc/nftables.conf",

@@ -47,6 +47,7 @@ for file in \
     /etc/nftables.conf \
     /etc/unbound/unbound.conf \
     /etc/unbound/whitelist.conf \
+    /etc/unbound/local.conf \
     /etc/unbound/safesearch.conf \
     /var/lib/dnstrust-admin/rpz.safesearch.source \
     /etc/dnstrust-admin/config.json \

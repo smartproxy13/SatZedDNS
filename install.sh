@@ -26,7 +26,7 @@ for required in \
     unbound unbound-checkconf unbound-control dnstrust-unbound \
     dnstrust-control verify-dnstrust-hot-remap blcreate libcdb.so.1 update-blacklist.sh \
     unbound.conf module-config.conf lamanlabuh.conf whitelist.conf \
-    local.conf forwarder.conf hosts.conf tproxy.conf safesearch.conf \
+    forwarder.conf hosts.conf tproxy.conf safesearch.conf \
     rpz.safesearch dnstrust-unbound.service \
     unbound-blacklist-update.service unbound-blacklist-update.timer \
     unbound-blacklist-update.env nftables.conf \

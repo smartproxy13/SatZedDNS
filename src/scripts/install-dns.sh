@@ -34,7 +34,6 @@ for required in \
     unbound.conf \
     module-config.conf \
     lamanlabuh.conf \
-    local.conf \
     forwarder.conf \
     hosts.conf \
     tproxy.conf \
@@ -86,6 +85,30 @@ if test "$IN_LXC" = yes; then
     echo "LXC detected: skipping qemu-guest-agent and getty units"
 fi
 
+# Preserve both the current Whitelist and the retired Local overrides file.
+# Older dashboard versions wrote identical `local-zone ... whitelist` records
+# to two files. The new layout keeps them in whitelist.conf only.
+LEGACY_ALLOWLIST=$(mktemp)
+cleanup() { rm -f "$LEGACY_ALLOWLIST"; }
+trap cleanup EXIT INT TERM
+if test -e /etc/unbound/local.conf; then
+    POLICY_BACKUP=/var/backups/zetdns-policy-migration-$(date -u +%Y%m%dT%H%M%SZ)
+    install -d -m 0700 "$POLICY_BACKUP"
+    cp -a /etc/unbound/local.conf "$POLICY_BACKUP/local.conf"
+    if test -e /etc/unbound/whitelist.conf; then
+        cp -a /etc/unbound/whitelist.conf "$POLICY_BACKUP/whitelist.conf"
+    fi
+    echo "Legacy policy backup: $POLICY_BACKUP"
+fi
+for source in /etc/unbound/whitelist.conf /etc/unbound/local.conf; do
+    if test -s "$source"; then
+        sed -n \
+            -e 's/^[[:space:]]*local-zone:[[:space:]]*"\([^"]*\)"[[:space:]]*whitelist[[:space:]]*$/\1/p' \
+            -e "s/^[[:space:]]*local-zone:[[:space:]]*'\\([^']*\\)'[[:space:]]*whitelist[[:space:]]*$/\\1/p" \
+            "$source" >> "$LEGACY_ALLOWLIST"
+    fi
+done
+
 id dnstrust >/dev/null 2>&1 || \
     useradd --system --home-dir /var/lib/dnstrust --shell /usr/sbin/nologin dnstrust
 
@@ -108,7 +131,11 @@ install -o root -g root -m 0644 "$(artifact_path unbound.conf)" /etc/unbound/unb
 install -o root -g root -m 0644 "$(artifact_path module-config.conf)" /etc/unbound/module-config.conf
 install -o root -g root -m 0644 "$(artifact_path lamanlabuh.conf)" /etc/unbound/lamanlabuh.conf
 install -o root -g root -m 0644 "$(artifact_path whitelist.conf)" /etc/unbound/whitelist.conf
-install -o root -g root -m 0644 "$(artifact_path local.conf)" /etc/unbound/local.conf
+while IFS= read -r domain; do
+    test -n "$domain" || continue
+    line="local-zone: \"$domain\" whitelist"
+    grep -Fqx "$line" /etc/unbound/whitelist.conf || printf '%s\n' "$line" >> /etc/unbound/whitelist.conf
+done < "$LEGACY_ALLOWLIST"
 install -o root -g root -m 0644 "$(artifact_path forwarder.conf)" /etc/unbound/forwarder.conf
 install -o root -g root -m 0644 "$(artifact_path hosts.conf)" /etc/unbound/hosts.conf
 install -o root -g root -m 0644 "$(artifact_path tproxy.conf)" /etc/unbound/tproxy.conf
@@ -145,6 +172,7 @@ if test ! -s /var/lib/dnstrust/blacklist.db; then
 fi
 
 /usr/local/sbin/unbound-checkconf /etc/unbound/unbound.conf
+rm -f /etc/unbound/local.conf
 /usr/sbin/sshd -t
 /usr/sbin/nft -c -f /etc/nftables.conf
 

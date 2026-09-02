@@ -13,7 +13,6 @@ zetDNS tidak menggunakan RPZ untuk memblokir situs dari daftar domain komdigi ya
 - Firewall yang mengamankan server
 - Halaman blokir
 - Whitelist domain
-- Local override domain
 - Local DNS
 - T-Proxy DNS (Menerima lalu lintas DNS yang dialihkan oleh router melalui TPROXY)
 - DNSSEC
@@ -137,6 +136,11 @@ systemctl is-active dnstrust-unbound
 | `sudo /usr/local/sbin/verify-dnstrust-hot-remap` | Verifikasi pergantian CDB tanpa reload resolver |
 
 Daftar situs blokir diperbarui otomatis sesuai pengaturan interval.
+
+Semua pengecualian domain, termasuk kebutuhan operator/internal, dikelola dari
+satu halaman **Whitelist**. Saat upgrade dari versi yang masih memakai Local
+overrides, installer otomatis menggabungkan isinya ke Whitelist sebelum
+menghapus file konfigurasi lama.
 
 Ketika sumber Komdigi berubah, updater membangun CDB baru dan menggantinya
 secara atomik. Worker Unbound mendeteksi inode baru dan melakukan hot-remap;
