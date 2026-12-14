@@ -65,7 +65,7 @@ apt install -y systemd openssh-server nftables unbound-anchor \
 Bisa lewat `git clone`:
 
 ```sh
-git clone https://github.com/niammuddin/zet-dns
+git clone https://github.com/smartproxy13/SatZedDNS
 cd zet-dns
 ```
 
