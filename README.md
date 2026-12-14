@@ -348,8 +348,11 @@ salinan CDB dengan isi identik, bukan mengubah daftar blokir.
 Daftar Komdigi **tidak** lagi diunduh lewat HTTP. `dnstrust-komdigi-sync.timer`
 menjalankan satu siklus setiap 15 menit:
 
-1. query SOA `trustpositifkominfo` ke master BIND9 (default
-   `139.255.196.202`, cadangan `182.23.79.202`);
+1. query SOA `trustpositifkominfo` ke master BIND9 yang terdaftar di
+   `/etc/unbound/komdigi-masters.conf` (dua master bawaan, satu primer + satu cadangan).
+   Alamat master dikelola dari dashboard **Blacklist synchronization → Komdigi AXFR** dan
+   sengaja tidak ditulis di dokumentasi ini; minta daftar master resmi ke Komdigi atau lihat
+   berkas tersebut di server yang sudah terpasang;
 2. bila serial sama dengan yang terpasang, selesai tanpa transfer apa pun;
 3. bila berubah, zona diambil lewat **IXFR** dari serial yang kita pegang
    (delta; terukur 1 record/1 detik). Bila master tidak punya journal untuk
