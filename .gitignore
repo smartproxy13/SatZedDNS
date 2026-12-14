@@ -7,3 +7,9 @@
 
 # Test logs
 test/docker/*.log
+
+# Catatan kerja agent (rencana/plan, referensi lokal) — tidak dipublikasikan
+.hermes/
+
+# Target deploy lokal (host/port VPS) — jangan pernah di-commit
+.deploy.env

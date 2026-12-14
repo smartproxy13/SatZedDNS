@@ -22,20 +22,12 @@ artifact_path() {
 }
 
 DASHBOARD_HEALTH_URL=${DASHBOARD_HEALTH_URL:-}
-BACKUP_DIR=/var/backups/dnstrust-admin-preinstall-$(date -u +%Y%m%dT%H%M%SZ)
+BACKUP_DIR=/var/backups/dnstrust-admin-lite-preinstall-$(date -u +%Y%m%dT%H%M%SZ)
 TLS_DIR=/etc/dnstrust-admin/tls
 TLS_CERT=$TLS_DIR/server.crt
 TLS_KEY=$TLS_DIR/server.key
 
-if test ! -s "$(artifact_path config.json)" && test -s "$ARTIFACT_ROOT/etc/config.example.json"; then
-    cp "$ARTIFACT_ROOT/etc/config.example.json" "$(artifact_path config.json)"
-fi
-
-for file in \
-    dnstrust-admin config.json rpz.safesearch \
-    dnstrust-admin.service \
-    dnstrust-admin-collect.service dnstrust-admin-collect.timer \
-    dnstrust-admin-worker.service dnstrust-admin-worker.path; do
+for file in dnstrust-admin-lite dnstrust-admin-lite.service config.json rpz.safesearch; do
     test -s "$(artifact_path "$file")" || {
         echo "artifact tidak ditemukan: $file" >&2
         exit 1
@@ -44,48 +36,46 @@ done
 
 install -d -m 0700 "$BACKUP_DIR"
 for file in \
-    /etc/nftables.conf \
     /etc/unbound/unbound.conf \
     /etc/unbound/whitelist.conf \
-    /etc/unbound/local.conf \
+    /etc/unbound/acl.conf \
+    /etc/unbound/hosts.conf \
+    /etc/unbound/forwarder.conf \
     /etc/unbound/safesearch.conf \
-    /var/lib/dnstrust-admin/rpz.safesearch.source \
+    /etc/unbound/rpz.safesearch \
+    /etc/unbound/module-config.conf \
+    /etc/unbound/module-config-ecs.conf \
+    /etc/unbound/ratelimit.conf \
     /etc/dnstrust-admin/config.json \
+    /etc/systemd/system/unbound-blacklist-update.timer.d/dashboard.conf \
+    /var/lib/systemd/timers/stamp-unbound-blacklist-update.timer \
     "$TLS_CERT" \
-    "$TLS_KEY" \
-    /usr/local/sbin/dnstrust-healthcheck; do
+    "$TLS_KEY"; do
     if test -f "$file"; then
         cp -a "$file" "$BACKUP_DIR/$(printf '%s' "$file" | tr '/' '_')"
     fi
 done
 
-id dnstrust-admin >/dev/null 2>&1 || \
-    useradd --system --home-dir /var/lib/dnstrust-admin --shell /usr/sbin/nologin dnstrust-admin
+install -d -o root -g root -m 0750 /var/lib/dnstrust-admin /var/lib/dnstrust-admin-lite
+install -o root -g root -m 0755 "$(artifact_path dnstrust-admin-lite)" /usr/local/sbin/dnstrust-admin-lite
 
-install -d -o root -g dnstrust-admin -m 0770 \
-    /var/lib/dnstrust-admin \
-    /var/lib/dnstrust-admin/queue \
-    /var/lib/dnstrust-admin/actions \
-    /var/lib/dnstrust-admin/backups
-if ! grep -q '^; force .* safesearch' /var/lib/dnstrust-admin/rpz.safesearch.source 2>/dev/null; then
-    install -o root -g dnstrust-admin -m 0640 "$(artifact_path rpz.safesearch)" /var/lib/dnstrust-admin/rpz.safesearch.source
-fi
-install -d -o root -g dnstrust-admin -m 0750 /etc/dnstrust-admin
-install -o root -g root -m 0755 "$(artifact_path dnstrust-admin)" /usr/local/sbin/dnstrust-admin
+# Config: pertahankan nilai lama, field baru diisi default oleh binary.
 if test ! -f /etc/dnstrust-admin/config.json; then
-    install -o root -g dnstrust-admin -m 0640 "$(artifact_path config.json)" /etc/dnstrust-admin/config.json
+    install -d -o root -g root -m 0750 /etc/dnstrust-admin
+    install -o root -g root -m 0640 "$(artifact_path config.json)" /etc/dnstrust-admin/config.json
 fi
 
 if ! command -v openssl >/dev/null 2>&1; then
     echo "openssl diperlukan untuk HTTPS otomatis" >&2
     exit 1
 fi
-install -d -o root -g dnstrust-admin -m 0750 "$TLS_DIR"
+install -d -o root -g root -m 0750 "$TLS_DIR"
 if test ! -s "$TLS_CERT" || test ! -s "$TLS_KEY"; then
     san='DNS:localhost,IP:127.0.0.1'
     for ip in $(hostname -I 2>/dev/null || true); do
         case "$ip" in
             *.*) san="$san,IP:$ip" ;;
+            *:*) san="$san,IP:$ip" ;;
         esac
     done
     openssl req -x509 -newkey rsa:2048 -nodes -days 825 \
@@ -93,7 +83,6 @@ if test ! -s "$TLS_CERT" || test ! -s "$TLS_KEY"; then
         -out "$TLS_CERT" \
         -subj "/CN=dns-admin" \
         -addext "subjectAltName=$san" >/dev/null 2>&1
-    chown root:dnstrust-admin "$TLS_KEY" "$TLS_CERT"
     chmod 0640 "$TLS_KEY"
     chmod 0644 "$TLS_CERT"
 fi
@@ -103,32 +92,45 @@ sed \
     -e 's|\("tls_cert_file"[[:space:]]*:[[:space:]]*\)"[^"]*"|\1"/etc/dnstrust-admin/tls/server.crt"|' \
     -e 's|\("tls_key_file"[[:space:]]*:[[:space:]]*\)"[^"]*"|\1"/etc/dnstrust-admin/tls/server.key"|' \
     /etc/dnstrust-admin/config.json > "$config_tmp"
-"$(artifact_path dnstrust-admin)" validate-config -config "$config_tmp" >/dev/null
-install -o root -g dnstrust-admin -m 0640 "$config_tmp" /etc/dnstrust-admin/config.json
+/usr/local/sbin/dnstrust-admin-lite -config "$config_tmp" validate-config >/dev/null
+install -o root -g root -m 0640 "$config_tmp" /etc/dnstrust-admin/config.json
 rm -f "$config_tmp"
 
-for unit in \
-    dnstrust-admin.service \
-    dnstrust-admin-collect.service dnstrust-admin-collect.timer \
-    dnstrust-admin-worker.service dnstrust-admin-worker.path; do
-    install -o root -g root -m 0644 "$(artifact_path "$unit")" "/etc/systemd/system/$unit"
-done
+install -o root -g root -m 0644 \
+    "$(artifact_path dnstrust-admin-lite.service)" /etc/systemd/system/dnstrust-admin-lite.service
 
-nft -c -f /etc/nftables.conf
+# Upgrade dashboard-only tetap harus membawa unit timer terbaru: unit lama memakai
+# Persistent=true yang stamp-nya membuat jadwal hilang setelah boot (timer jadi
+# active (elapsed), NextElapseUSecMonotonic=infinity).
+if timer_unit=$(artifact_path unbound-blacklist-update.timer); then
+    install -o root -g root -m 0644 "$timer_unit" /etc/systemd/system/unbound-blacklist-update.timer
+    rm -f /var/lib/systemd/timers/stamp-unbound-blacklist-update.timer
+fi
+
+# Dashboard lama tidak lagi dipakai (binary dibiarkan untuk rollback manual).
+systemctl disable --now dnstrust-admin.service 2>/dev/null || true
+systemctl disable --now dnstrust-admin-collect.timer dnstrust-admin-collect.service 2>/dev/null || true
+systemctl disable --now dnstrust-admin-worker.path dnstrust-admin-worker.service 2>/dev/null || true
+
 systemctl daemon-reload
-echo "Host firewall state was not changed by the dashboard installer."
-systemctl enable --now dnstrust-admin-collect.timer
-systemctl enable --now dnstrust-admin-worker.path
-systemctl start dnstrust-admin-collect.service
-systemctl enable --now dnstrust-admin.service
+systemctl enable dnstrust-admin-lite.service
+# `enable --now` TIDAK merestart service yang sudah aktif: binary baru terpasang
+# tapi proses lama tetap jalan (aset web ikut ter-embed, jadi UI tetap versi
+# lama). Restart eksplisit supaya kode yang dipasang benar-benar aktif.
+systemctl restart dnstrust-admin-lite.service
+if timer_unit=$(artifact_path unbound-blacklist-update.timer); then
+    systemctl restart unbound-blacklist-update.timer
+    if systemctl show unbound-blacklist-update.timer -p NextElapseUSecMonotonic --value | grep -qi 'infinity'; then
+        echo "WARN: timer belum punya jadwal berikutnya; memicu satu update untuk membentuk basis jadwal." >&2
+        systemctl start --no-block unbound-blacklist-update.service
+    fi
+fi
 
 sleep 1
-systemctl is-active --quiet dnstrust-admin.service
-systemctl is-active --quiet dnstrust-admin-collect.timer
-systemctl is-active --quiet dnstrust-admin-worker.path
+systemctl is-active --quiet dnstrust-admin-lite.service
 systemctl is-active --quiet dnstrust-unbound.service
 if test -n "$DASHBOARD_HEALTH_URL"; then
     curl --insecure --silent --show-error --fail --max-time 5 "$DASHBOARD_HEALTH_URL/login" >/dev/null
 fi
 
-printf 'DNS Trust Admin installed. Backup: %s\n' "$BACKUP_DIR"
+printf 'DNS Trust Admin Lite installed. Backup: %s\n' "$BACKUP_DIR"

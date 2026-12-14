@@ -1,0 +1,39 @@
+/* Tambahan dnstrust-admin-lite; memakai token tema yang sudah ada. */
+.lite-stack{display:grid;gap:18px}
+.lite-form-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.lite-check{display:flex;align-items:center;flex-wrap:wrap;gap:9px;margin:10px 0;color:var(--text-muted,#8b98a9);font-size:13px}
+/* Checkbox di .lite-check jangan mewarisi gaya input teks global
+   (width:100%, height:42px, padding, border). Kalau diwarisi, kotak centang
+   melebar penuh dan label "ECS aktif"/"IPv6 aktif" terdorong ke tepi kartu
+   lalu terpotong oleh .settings-card{overflow:hidden}. */
+.lite-check input[type=checkbox],.lite-check input[type=radio]{flex:0 0 16px;width:16px;height:16px;min-width:16px;margin:0;padding:0;border:0;border-radius:4px;background:transparent;box-shadow:none;accent-color:#f6821f}
+.lite-check input[type=checkbox]:focus-visible,.lite-check input[type=radio]:focus-visible{outline:2px solid #f6821f;outline-offset:2px}
+.lite-check>span,.lite-check>strong{min-width:0;overflow-wrap:anywhere}
+.lite-note{margin:10px 0;padding:9px 11px;border-radius:8px;background:#0f1a24;color:#9fb0c3;font-size:12px;line-height:1.5;word-break:break-word}
+.lite-note.danger{background:#3b1118;color:#ffb3bd}
+.lite-table td,.lite-table th{white-space:nowrap}
+.lite-url{max-width:280px;overflow:hidden;text-overflow:ellipsis}
+.lite-note-inline{color:#8fa3b8;font-size:12px;font-style:italic}
+.lite-actions{display:flex;gap:6px;justify-content:flex-end}
+.lite-actions .button{padding:5px 9px;font-size:11px}
+/* detail baris Activity log */
+.activity-copy .activity-detail{display:block;color:#7f8ea3;font-size:11px;margin-top:2px}
+
+.lite-dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;background:#6b7280}
+.lite-dot.ok{background:#22c55e}.lite-dot.warn{background:#f6b85f}.lite-dot.bad{background:#e85d68}
+@media(max-width:820px){.lite-form-grid{grid-template-columns:1fr}.lite-url{max-width:160px}}
+/* Jaga teks kartu settings (halaman Resolver options) tidak terpotong:
+   flex item butuh min-width:0 agar boleh menyusut dan membungkus, dan token
+   panjang seperti `respip subnetcache validator iterator` boleh dipatahkan. */
+.settings-card>header>div{min-width:0}
+.settings-card header p,.settings-card form>footer>span,.settings-card code,.settings-card h2{overflow-wrap:anywhere;word-break:break-word}
+.settings-card form>footer>span{min-width:0}
+
+/* Status eksplisit pada Activity log: aksi restart/resolver harus jelas
+   sukses-aktif atau gagal, bukan sekadar pesan "selesai". */
+.activity-copy strong{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.activity-status{padding:1px 7px;border:1px solid var(--border);border-radius:999px;background:var(--surface-soft);color:var(--muted);font-size:9.5px;font-weight:750;letter-spacing:.06em;text-transform:uppercase;white-space:nowrap}
+.activity-status.success{color:var(--green);border-color:color-mix(in srgb,var(--green) 34%,var(--border));background:color-mix(in srgb,var(--green) 9%,transparent)}
+.activity-status.error{color:var(--red);border-color:color-mix(in srgb,var(--red) 34%,var(--border));background:color-mix(in srgb,var(--red) 9%,transparent)}
+.activity-status.warning,.activity-status.running,.activity-status.queued{color:var(--amber);border-color:color-mix(in srgb,var(--amber) 34%,var(--border));background:color-mix(in srgb,var(--amber) 10%,transparent)}
+.activity-item.running{border-left:2px solid var(--amber)}

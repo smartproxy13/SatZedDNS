@@ -1,11 +1,18 @@
 [Unit]
 Description=Periodically update DNS Trust Komdigi blacklist
+# Dashboard me-restart timer ini setiap interval diubah. Tanpa ini, beberapa
+# penyimpanan settings berurutan bisa memicu StartLimitBurst (default 5/10s)
+# sehingga timer masuk status failed dan update blacklist berhenti.
+StartLimitIntervalSec=0
 
 [Timer]
 OnBootSec=10min
 OnUnitActiveSec=1h
 RandomizedDelaySec=5min
-Persistent=true
+# Persistent=true DIHAPUS: hanya bermakna untuk OnCalendar, tetapi stamp yang
+# ditulisnya dibaca saat boot sehingga systemd membuang OnBootSec dari jadwal.
+# Bersama OnUnitActiveSec (tanpa basis aktivasi di boot baru) timer lalu
+# berakhir active (elapsed) + NextElapseUSecMonotonic=infinity alias mati total.
 Unit=unbound-blacklist-update.service
 
 [Install]

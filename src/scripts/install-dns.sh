@@ -31,15 +31,26 @@ for required in \
     blcreate \
     libcdb.so.1 \
     update-blacklist.sh \
+    komdigi-sync.sh \
+    activity-log.sh \
+    verify-firewall.sh \
+    komdigi-masters.conf \
+    dnstrust-komdigi-sync.service \
+    dnstrust-komdigi-sync.timer \
+    dnstrust-alias-resolver dnstrust-alias-resolver.service \
     unbound.conf \
     module-config.conf \
+    module-config.dashboard.conf \
+    module-config-ecs.conf \
     lamanlabuh.conf \
     forwarder.conf \
     hosts.conf \
-    tproxy.conf \
     rpz.safesearch \
     safesearch.conf \
     whitelist.conf \
+    ratelimit.conf \
+    ecs.conf \
+    alias-resolver.ips \
     dnstrust-unbound.service \
     unbound-blacklist-update.service \
     unbound-blacklist-update.timer \
@@ -52,7 +63,7 @@ for required in \
     }
 done
 
-for command in ldconfig runuser unbound-anchor sshd nft systemctl dig; do
+for command in ldconfig runuser unbound-anchor sshd nft systemctl dig curl; do
     command -v "$command" >/dev/null 2>&1 || {
         echo "required host command missing: $command" >&2
         exit 1
@@ -124,7 +135,7 @@ id dnstrust >/dev/null 2>&1 || \
 install -d -o root -g root -m 0755 /etc/unbound /etc/systemd/system
 install -d -o dnstrust -g dnstrust -m 0750 /etc/unbound/run /var/lib/dnstrust
 install -d -o dnstrust -g dnstrust -m 0750 /run/dnstrust
-install -d -o root -g root -m 0755 /usr/local/libexec
+install -d -o root -g root -m 0755 /usr/local/bin /usr/local/sbin /usr/local/lib /usr/local/libexec
 
 install -o root -g root -m 0755 "$(artifact_path unbound)" /usr/local/sbin/unbound
 install -o root -g root -m 0755 "$(artifact_path unbound-checkconf)" /usr/local/sbin/unbound-checkconf
@@ -133,26 +144,95 @@ install -o root -g root -m 0755 "$(artifact_path dnstrust-unbound)" /usr/local/l
 install -o root -g root -m 0755 "$(artifact_path verify-dnstrust-hot-remap)" /usr/local/sbin/verify-dnstrust-hot-remap
 install -o root -g root -m 0755 "$(artifact_path blcreate)" /usr/local/bin/blcreate
 install -o root -g root -m 0755 "$(artifact_path update-blacklist.sh)" /usr/local/sbin/update-dnstrust-blacklist
+install -o root -g root -m 0755 "$(artifact_path komdigi-sync.sh)" /usr/local/sbin/dnstrust-komdigi-sync
+install -o root -g root -m 0644 "$(artifact_path activity-log.sh)" /usr/local/libexec/dnstrust-activity.sh
+install -o root -g root -m 0755 "$(artifact_path dnstrust-alias-resolver)" /usr/local/libexec/dnstrust-alias-resolver
 install -o root -g root -m 0755 "$(artifact_path dnstrust-control)" /usr/local/sbin/dnstrust-control
 install -o root -g root -m 0644 "$(artifact_path libcdb.so.1)" /usr/local/lib/libcdb.so.1
 
+BACKUP_DIR=/var/backups/dnstrust-install-$(date -u +%Y%m%dT%H%M%SZ)
+install -d -m 0700 "$BACKUP_DIR"
+for runtime_file in \
+    /etc/unbound/unbound.conf /etc/unbound/whitelist.conf /etc/unbound/acl.conf \
+    /etc/unbound/hosts.conf /etc/unbound/forwarder.conf /etc/unbound/lamanlabuh.conf \
+    /etc/unbound/safesearch.conf /etc/unbound/rpz.safesearch \
+    /etc/unbound/module-config.conf /etc/unbound/module-config-ecs.conf \
+    /etc/unbound/ratelimit.conf \
+    /etc/unbound/komdigi-masters.conf \
+    /etc/default/unbound-blacklist-update; do
+    if test -f "$runtime_file"; then
+        cp -a "$runtime_file" "$BACKUP_DIR/$(printf '%s' "$runtime_file" | tr '/' '_')"
+    fi
+done
 install -o root -g root -m 0644 "$(artifact_path unbound.conf)" /etc/unbound/unbound.conf
 install -o root -g root -m 0644 "$(artifact_path module-config.conf)" /etc/unbound/module-config.conf
-install -o root -g root -m 0644 "$(artifact_path lamanlabuh.conf)" /etc/unbound/lamanlabuh.conf
-install -o root -g root -m 0644 "$(artifact_path whitelist.conf)" /etc/unbound/whitelist.conf
+install -o root -g root -m 0644 "$(artifact_path module-config.dashboard.conf)" /etc/unbound/module-config.dashboard.conf
+install -o root -g root -m 0644 "$(artifact_path module-config-ecs.conf)" /etc/unbound/module-config-ecs.conf
+install -o root -g root -m 0644 "$(artifact_path ecs.conf)" /etc/unbound/ecs.conf
+if test ! -e /etc/unbound/lamanlabuh.conf; then
+    install -o root -g root -m 0644 "$(artifact_path lamanlabuh.conf)" /etc/unbound/lamanlabuh.conf
+fi
+if test ! -e /etc/unbound/whitelist.conf; then
+    install -o root -g root -m 0644 "$(artifact_path whitelist.conf)" /etc/unbound/whitelist.conf
+fi
+# Berkas rate limit hanya ditaruh kalau belum ada: angka yang sudah diatur admin
+# (termasuk saat fitur dimatikan) tidak boleh tertimpa upgrade.
+if test ! -e /etc/unbound/ratelimit.conf; then
+    install -o root -g root -m 0644 "$(artifact_path ratelimit.conf)" /etc/unbound/ratelimit.conf
+fi
+if test ! -e /etc/unbound/acl.conf; then
+    install -o root -g root -m 0644 "$(artifact_path acl.conf)" /etc/unbound/acl.conf
+fi
+if test ! -e /etc/unbound/alias-resolver.ips; then
+    install -o root -g root -m 0644 "$(artifact_path alias-resolver.ips)" /etc/unbound/alias-resolver.ips
+fi
+install -d -o root -g root -m 0755 /etc/unbound/blacklist-sources.d
+# Migration: berkas bawaan lama mengaktifkan sumber HTTP domains_isp. Sumber itu
+# sekarang digantikan AXFR lewat dnstrust-komdigi-sync; hanya berkas yang persis
+# cocok dengan stok lama yang ditimpa, suntingan user dibiarkan.
+if test -e /etc/unbound/blacklist-sources.d/10-komdigi.conf \
+    && grep -q 'SOURCE_ENABLED=1' /etc/unbound/blacklist-sources.d/10-komdigi.conf \
+    && grep -q 'assets/db/domains_isp' /etc/unbound/blacklist-sources.d/10-komdigi.conf \
+    && ! grep -q 'SOURCE_KIND=axfr' /etc/unbound/blacklist-sources.d/10-komdigi.conf; then
+    cp -a /etc/unbound/blacklist-sources.d/10-komdigi.conf \
+        "$BACKUP_DIR/_etc_unbound_blacklist-sources.d_10-komdigi.conf"
+    install -o root -g root -m 0644 \
+        "$ARTIFACT_ROOT/etc/unbound/blacklist-sources.d/10-komdigi.conf" \
+        /etc/unbound/blacklist-sources.d/10-komdigi.conf
+    echo "Sumber komdigi dialihkan ke AXFR (HTTP domains_isp dinonaktifkan)"
+fi
+if test ! -e /etc/unbound/komdigi-masters.conf; then
+    install -o root -g root -m 0644 \
+        "$(artifact_path komdigi-masters.conf)" /etc/unbound/komdigi-masters.conf
+fi
 while IFS= read -r domain; do
     test -n "$domain" || continue
     line="local-zone: \"$domain\" whitelist"
     grep -Fqx "$line" /etc/unbound/whitelist.conf || printf '%s\n' "$line" >> /etc/unbound/whitelist.conf
 done < "$LEGACY_ALLOWLIST"
-install -o root -g root -m 0644 "$(artifact_path forwarder.conf)" /etc/unbound/forwarder.conf
-install -o root -g root -m 0644 "$(artifact_path hosts.conf)" /etc/unbound/hosts.conf
-install -o root -g root -m 0644 "$(artifact_path tproxy.conf)" /etc/unbound/tproxy.conf
-install -o root -g root -m 0644 "$(artifact_path rpz.safesearch)" /etc/unbound/rpz.safesearch
-install -o root -g root -m 0644 "$(artifact_path safesearch.conf)" /etc/unbound/safesearch.conf
+if test ! -e /etc/unbound/forwarder.conf; then
+    install -o root -g root -m 0644 "$(artifact_path forwarder.conf)" /etc/unbound/forwarder.conf
+fi
+if test ! -e /etc/unbound/hosts.conf; then
+    install -o root -g root -m 0644 "$(artifact_path hosts.conf)" /etc/unbound/hosts.conf
+fi
+if test ! -e /etc/unbound/rpz.safesearch; then
+    install -o root -g root -m 0644 "$(artifact_path rpz.safesearch)" /etc/unbound/rpz.safesearch
+fi
+if test ! -e /etc/unbound/safesearch.conf; then
+    install -o root -g root -m 0644 "$(artifact_path safesearch.conf)" /etc/unbound/safesearch.conf
+fi
 install -o root -g root -m 0644 "$(artifact_path dnstrust-unbound.service)" /etc/systemd/system/dnstrust-unbound.service
+install -o root -g root -m 0644 "$(artifact_path dnstrust-alias-resolver.service)" /etc/systemd/system/dnstrust-alias-resolver.service
 install -o root -g root -m 0644 "$(artifact_path unbound-blacklist-update.service)" /etc/systemd/system/unbound-blacklist-update.service
+install -o root -g root -m 0644 "$(artifact_path unbound-blacklist-manual.service)" /etc/systemd/system/unbound-blacklist-manual.service
 install -o root -g root -m 0644 "$(artifact_path unbound-blacklist-update.timer)" /etc/systemd/system/unbound-blacklist-update.timer
+install -o root -g root -m 0644 "$(artifact_path dnstrust-komdigi-sync.service)" /etc/systemd/system/dnstrust-komdigi-sync.service
+install -o root -g root -m 0644 "$(artifact_path dnstrust-komdigi-sync.timer)" /etc/systemd/system/dnstrust-komdigi-sync.timer
+# Stamp Persistent=true dari versi lama harus dibuang: saat boot systemd membacanya
+# lalu membuang OnBootSec, dan tanpa aktivasi service OnUnitActiveSec tidak punya
+# basis -> timer berakhir active (elapsed), NextElapseUSecMonotonic=infinity.
+rm -f /var/lib/systemd/timers/stamp-unbound-blacklist-update.timer
 install -o root -g root -m 0644 "$(artifact_path unbound-blacklist-update.env)" /etc/default/unbound-blacklist-update
 NFTABLES_CONFIG_CREATED=no
 if test ! -e /etc/nftables.conf; then
@@ -186,10 +266,21 @@ if test ! -s /var/lib/dnstrust/blacklist.db; then
     chmod 0644 /var/lib/dnstrust/blacklist.db
 fi
 
+# Phase 3C: file manual + base feed terpisah. Jangan menimpa file yang sudah ada.
+if test ! -e /var/lib/dnstrust/manual-blacklist.tsv; then
+    install -o root -g root -m 0640 /dev/null /var/lib/dnstrust/manual-blacklist.tsv
+fi
+if test ! -e /var/lib/dnstrust/trust.feed && test -s /var/lib/dnstrust/trust.txt; then
+    install -o root -g root -m 0644 /var/lib/dnstrust/trust.txt /var/lib/dnstrust/trust.feed
+fi
+
 /usr/local/sbin/unbound-checkconf /etc/unbound/unbound.conf
 rm -f /etc/unbound/local.conf
 /usr/sbin/sshd -t
-/usr/sbin/nft -c -f /etc/nftables.conf
+# nft -c yang gagal karena include hilang tidak boleh menggagalkan instalasi
+# ketika nftables.service tidak aktif (konfigurasi itu tidak dipakai). Lihat
+# verify-firewall.sh untuk aturan lengkapnya.
+"$(artifact_path verify-firewall.sh)" /etc/nftables.conf
 
 systemctl daemon-reload
 if systemctl list-unit-files systemd-resolved.service >/dev/null 2>&1; then
@@ -197,8 +288,32 @@ if systemctl list-unit-files systemd-resolved.service >/dev/null 2>&1; then
 else
     echo "systemd-resolved.service not found; skipping restart"
 fi
+# Alias loopback WAJIB terpasang sebelum unbound start (interface-automatic
+# hanya mendeteksi alamat saat proses start).
+systemctl enable --now dnstrust-alias-resolver.service
 systemctl enable --now dnstrust-unbound.service
 systemctl enable --now unbound-blacklist-update.timer
+# `enable --now` TIDAK me-restart timer yang sudah aktif, jadi unit baru (tanpa
+# Persistent=true) + drop-in dashboard belum tentu berlaku saat upgrade.
+systemctl restart unbound-blacklist-update.timer
+# Timer wajib punya jadwal berikutnya; "infinity" berarti update tidak akan
+# pernah jalan. Picu satu run supaya OnUnitActiveSec mendapat basis aktivasi.
+if systemctl show unbound-blacklist-update.timer -p NextElapseUSecMonotonic --value | grep -qi 'infinity'; then
+    echo "WARN: timer belum punya jadwal berikutnya; memicu satu update untuk membentuk basis jadwal." >&2
+    systemctl start --no-block unbound-blacklist-update.service
+fi
+systemctl enable --now dnstrust-komdigi-sync.timer
+systemctl restart dnstrust-komdigi-sync.timer
+if systemctl show dnstrust-komdigi-sync.timer -p NextElapseUSecMonotonic --value | grep -qi 'infinity'; then
+    echo "WARN: timer Komdigi belum punya jadwal berikutnya; memicu satu sinkronisasi." >&2
+    systemctl start --no-block dnstrust-komdigi-sync.service
+fi
+# Instalasi/upgrade baru: tanpa cache Komdigi, CDB tidak bisa dibangun ulang
+# (guard jumlah domain menolak daftar yang hanya berisi feed lain).
+if test ! -s /var/lib/dnstrust/sources/komdigi.list; then
+    echo "Cache Komdigi belum ada; memulai sinkronisasi AXFR pertama."
+    systemctl start --no-block dnstrust-komdigi-sync.service
+fi
 if systemctl is-active --quiet nftables.service; then
     echo "Existing nftables service remains active; its configuration was not replaced."
 elif test "$NFTABLES_CONFIG_CREATED" = yes; then

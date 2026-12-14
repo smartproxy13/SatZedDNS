@@ -25,20 +25,23 @@ for required in \
     install-dns.sh install-dashboard.sh config.json \
     unbound unbound-checkconf unbound-control dnstrust-unbound \
     dnstrust-control verify-dnstrust-hot-remap blcreate libcdb.so.1 update-blacklist.sh \
+    dnstrust-alias-resolver dnstrust-alias-resolver.service \
     unbound.conf module-config.conf lamanlabuh.conf whitelist.conf \
-    forwarder.conf hosts.conf tproxy.conf safesearch.conf \
+    forwarder.conf hosts.conf safesearch.conf \
     rpz.safesearch dnstrust-unbound.service \
     unbound-blacklist-update.service unbound-blacklist-update.timer \
-    unbound-blacklist-update.env nftables.conf \
-    disable-stub.conf dnstrust-admin \
-    dnstrust-admin.service dnstrust-admin-collect.service \
-    dnstrust-admin-collect.timer dnstrust-admin-worker.service \
-    dnstrust-admin-worker.path; do
+    unbound-blacklist-manual.service unbound-blacklist-update.env nftables.conf \
+    disable-stub.conf acl.conf \
+    dnstrust-admin-lite dnstrust-admin-lite.service; do
     test -s "$(artifact_path "$required")" || {
         echo "artifact tidak ditemukan: $required" >&2
         exit 1
     }
 done
+test -s "$ARTIFACT_ROOT/etc/unbound/blacklist-sources.d/10-komdigi.conf" || {
+    echo "artifact tidak ditemukan: blacklist-sources.d/10-komdigi.conf" >&2
+    exit 1
+}
 
 HOT_REMAP_HELPER=$(artifact_path dnstrust-unbound)
 if grep -Eq 'unbound-control.*reload|\$UNBOUND_CONTROL.*reload' "$HOT_REMAP_HELPER"; then
@@ -79,7 +82,7 @@ cp -a "$BUNDLE_DIR"/. "$WORK"/
 # DNS installer owns the resolver, CDB, updater, nftables, and systemd units.
 "$WORK/src/scripts/install-dns.sh" "$WORK"
 
-PASS_HASH=$(printf '%s' "$ADMIN_PASSWORD" | "$WORK/src/bin/dnstrust-admin" hash-password)
+PASS_HASH=$(printf '%s' "$ADMIN_PASSWORD" | "$WORK/src/bin/dnstrust-admin-lite" hash-password)
 SESSION_KEY=$(openssl rand -base64 32 | tr '+/' '-_' | tr -d '=')
 CONFIG_TMP="$WORK/config.generated.json"
 sed \

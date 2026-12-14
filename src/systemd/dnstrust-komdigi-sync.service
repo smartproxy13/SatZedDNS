@@ -1,0 +1,26 @@
+[Unit]
+Description=Sinkronisasi daftar blokir Komdigi via AXFR (SOA serial gate)
+# Run gagal tidak boleh mengunci unit: kegagalan AXFR adalah kondisi normal yang
+# harus dicoba lagi pada siklus berikutnya (lihat RestartSec di service).
+StartLimitIntervalSec=0
+After=network-online.target dnstrust-unbound.service
+Wants=network-online.target
+Requires=dnstrust-unbound.service
+
+[Service]
+Type=oneshot
+# Satu percobaan ulang singkat bila AXFR gagal (mis. master sedang restart).
+Restart=on-failure
+RestartSec=60
+EnvironmentFile=-/etc/default/dnstrust-komdigi-sync
+ExecStart=/usr/local/sbin/dnstrust-komdigi-sync
+# Zona RPZ ±312 MB; laju terukur ±2,7 MB/s → 90–115 detik. 20 menit memberi
+# ruang untuk master lambat tanpa menggantung terlalu lama.
+TimeoutStartSec=20min
+UMask=0027
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
+
+[Install]
+WantedBy=multi-user.target

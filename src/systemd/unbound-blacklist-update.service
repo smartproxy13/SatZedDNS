@@ -1,14 +1,25 @@
 [Unit]
 Description=Update DNS Trust Komdigi blacklist
+# Run diulang tiap 10 menit bila gagal; batas burst dimatikan supaya percobaan
+# ulang tidak pernah mengunci unit.
+StartLimitIntervalSec=0
 After=network-online.target dnstrust-unbound.service
 Wants=network-online.target
 Requires=dnstrust-unbound.service
 
 [Service]
 Type=oneshot
+# Jalankan ulang otomatis bila satu run gagal (CDN lambat/timeout). Timer hanya
+# memicu sekali per interval, jadi tanpa ini kegagalan berarti update tertunda
+# sampai jadwal berikutnya. StartLimit* dilonggarkan agar tidak terkunci.
+Restart=on-failure
+RestartSec=10min
 EnvironmentFile=-/etc/default/unbound-blacklist-update
 ExecStart=/usr/local/sbin/update-dnstrust-blacklist
-TimeoutStartSec=20min
+# Unduhan komdigi ~233 MB; CDN-nya kadang lambat (<1 MB/s) sehingga 20 menit
+# tidak cukup dan update dianggap gagal. 45 menit memberi ruang tanpa membuat
+# kegagalan sejati menggantung terlalu lama.
+TimeoutStartSec=45min
 UMask=0027
 Nice=10
 IOSchedulingClass=best-effort

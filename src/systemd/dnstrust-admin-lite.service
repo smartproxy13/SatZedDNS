@@ -1,0 +1,16 @@
+[Unit]
+Description=DNS Trust Admin Lite dashboard
+After=network.target dnstrust-unbound.service
+Requires=dnstrust-unbound.service
+
+[Service]
+Type=simple
+User=root
+Group=root
+ExecStart=/usr/local/sbin/dnstrust-admin-lite serve
+Restart=on-failure
+RestartSec=3s
+UMask=0027
+
+[Install]
+WantedBy=multi-user.target

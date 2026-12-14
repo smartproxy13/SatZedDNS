@@ -1,0 +1,14 @@
+[Unit]
+Description=DNS Trust alias resolver (loopback hijack IP DNS publik populer)
+After=network-online.target
+Wants=network-online.target
+Before=dnstrust-unbound.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/libexec/dnstrust-alias-resolver start
+ExecStop=/usr/local/libexec/dnstrust-alias-resolver stop
+
+[Install]
+WantedBy=multi-user.target

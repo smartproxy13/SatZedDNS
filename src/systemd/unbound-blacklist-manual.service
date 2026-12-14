@@ -1,0 +1,15 @@
+[Unit]
+Description=Apply manual URL blacklist entries
+After=network-online.target dnstrust-unbound.service
+Requires=dnstrust-unbound.service
+
+[Service]
+Type=oneshot
+EnvironmentFile=-/etc/default/unbound-blacklist-update
+Environment=UPDATE_MODE=manual
+ExecStart=/usr/local/sbin/update-dnstrust-blacklist
+TimeoutStartSec=20min
+UMask=0027
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7

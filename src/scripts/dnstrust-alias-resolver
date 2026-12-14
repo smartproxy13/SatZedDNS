@@ -1,0 +1,71 @@
+#!/bin/sh
+# dnstrust-alias-resolver — pasang/lepas alias loopback untuk IP DNS publik populer.
+#
+# Sumber daftar IP: /etc/unbound/alias-resolver.ips (satu IP per baris, dikelola
+# dashboard). Helper ini idempoten dan bisa reconcile: alias yang tidak lagi ada
+# di daftar akan DILEPAS (fitur "exclude dari hijack").
+#
+# start : pasang alias dari daftar; lepas alias yang sudah tidak di daftar
+# stop  : lepas semua alias yang pernah dipasang (menurut state runtime)
+set -eu
+
+LIST=/etc/unbound/alias-resolver.ips
+STATE=/run/dnstrust-alias-resolver.ips
+
+# prefix per family: IPv4 /32, IPv6 /128
+prefix_for() {
+    case "$1" in
+        *:*) printf '/128' ;;
+        *)   printf '/32' ;;
+    esac
+}
+
+# baca daftar IP valid (abaikan komentar & baris kosong)
+list_ips() {
+    grep -vE '^[[:space:]]*(#|$)' "$LIST" 2>/dev/null | awk '{print $1}' || true
+}
+
+alias_present() {
+    ip addr show lo 2>/dev/null | grep -qE "inet6? $1/"
+}
+
+start() {
+    desired=$(list_ips)
+    previous=$(cat "$STATE" 2>/dev/null || true)
+
+    # 1. lepas alias yang dulu dipasang tapi sudah tidak di daftar (exclude)
+    for ip in $previous; do
+        if ! printf '%s\n' "$desired" | grep -qx "$ip"; then
+            ip addr del "$ip$(prefix_for "$ip")" dev lo 2>/dev/null || true
+        fi
+    done
+
+    # 2. pasang alias yang belum ada
+    for ip in $desired; do
+        if ! alias_present "$ip"; then
+            ip addr add "$ip$(prefix_for "$ip")" dev lo
+        fi
+    done
+
+    # 3. simpan state aktif
+    : > "$STATE"
+    for ip in $desired; do
+        printf '%s\n' "$ip" >> "$STATE"
+    done
+}
+
+stop() {
+    for ip in $(cat "$STATE" 2>/dev/null || true); do
+        ip addr del "$ip$(prefix_for "$ip")" dev lo 2>/dev/null || true
+    done
+    rm -f "$STATE"
+}
+
+case "${1:-start}" in
+    start) start ;;
+    stop)  stop ;;
+    *)
+        echo "usage: $0 {start|stop}" >&2
+        exit 64
+        ;;
+esac
