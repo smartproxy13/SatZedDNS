@@ -2,33 +2,89 @@
 
 DNS Server untuk Memfilter/memblokir situs negatif dari daftar **Komdigi Trust Positif**, menggunakan Unbound sebagai resolver rekursif yang dilengkapi dashboard admin berbasis web, mesin DNS ini meniru perilaku dnstrust-ng komdigi yang deprecated tidak menerima update daftar block lagi.
 
-zetDNS tidak menggunakan RPZ untuk memblokir situs dari daftar domain komdigi yang jumlahnya sudah mencapai sekitar 9 jutaan lebih, tetapi menggunakan cara khusus yang lebih cepat di Unbound resolver dns untuk memblokir daftar domain.
+zetDNS tidak menggunakan RPZ untuk memblokir situs dari daftar domain Komdigi yang jumlahnya sudah
+mencapai sekitar **10,4 juta domain apex**, tetapi memakai `filter-database` (CDB) di dalam
+Unbound — pencocokan sufiks O(1) yang jauh lebih ringan daripada RPZ untuk daftar sebesar itu.
 
 **Fitur utama:**
 
-- Memfilter situs dari daftar Trust Positif (otomatis diperbarui)
-- Toggle DNSSEC validation dari dashboard
-- Set interval update daftar domain trust+ komdigi
-- Dashboard admin untuk mengelola aturan
-- SafeSearch otomatis untuk mesin pencari
-- Firewall yang mengamankan server
-- Halaman blokir
-- Whitelist domain
-- Sumber blacklist ganda (feed domains/hosts/adblock/RPZ/URL) yang digabung ke satu CDB
-- Blacklist manual: tambah URL/domain dari dashboard, langsung berlaku lewat hot-remap
-- Local DNS
-- DNSSEC
-- ACL / Access control list pelanggan
-- DNS inspector
-- Activity log
-- Pembaruan CDB dengan hot-remap tanpa reload resolver, sehingga cache, uptime,
-  dan statistik kumulatif tetap terjaga
+*Pemblokiran & daftar domain*
+
+- Filter daftar **Komdigi Trust Positif** (±10,4 juta domain apex) lewat CDB `filter-database`
+  di Unbound — bukan RPZ, jadi lookup tetap cepat walau daftar berisi jutaan domain.
+- Sumber ganda: Komdigi (AXFR/IXFR), feed HTTP (Hagezi tif/pro/multipro, gambling, spam-TLD,
+  DoH), dan **blacklist manual** dari dashboard — semuanya digabung + dedupe ke satu CDB.
+- **Hot-remap CDB tanpa reload/restart**: cache, uptime, dan statistik kumulatif tetap utuh.
+- **Whitelist per domain** (710 domain bawaan) yang diprioritaskan di atas blacklist.
+- **Halaman blokir** dengan IP tujuan bisa diubah, plus **SafeSearch** untuk Google (398 domain),
+  Bing, DuckDuckGo, dan Yandex.
+- **Blacklist manual** (`/api/manual-blacklist`): tambah domain/URL, dedupe, apply, hapus —
+  langsung berlaku lewat hot-remap; input tidak valid masuk daftar `rejected`.
+- Validasi sumber sebelum aktivasi (batas jumlah domain, batas penyusutan, health check) dan
+  **rollback otomatis** kalau aktivasi gagal.
+
+*Resolver (Unbound fork 1.25.1, binary disertakan)*
+
+- **DNSSEC validation** on/off, **IPv6** on/off, **EDNS Client Subnet** (subnetcache),
+  forward-zone, local DNS records, dan **ACL** klien rekursif.
+- **Rate limit per IP klien dan per domain** (default nonaktif; 5000/s per IP, 2000/s per
+  domain, faktor lonjakan 10, backoff opsional) + **event di Activity log** setiap ada query
+  yang ditolak rate limit.
+- **Alias resolver**: hijack IP DNS publik (mis. 8.8.8.8/1.1.1.1) lewat alias loopback +
+  static route, diatur dari dashboard.
+- Tombol **Flush cache DNS** (reload + kosongkan cache tanpa restart) dan **Restart Unbound**
+  (validasi konfigurasi dulu) di halaman Operations.
+
+*Dashboard admin (14 halaman, HTTPS :9080)*
+
+| Halaman | Isi |
+|---|---|
+| Overview | KPI resolver, grafik cache hit/latency, status layanan, ringkasan blokir |
+| Metrics explorer | Statistik Unbound: rcode, tipe query, DNSSEC, proteksi (rate limit, cookie, queue) |
+| Blacklist source | Interval sinkronisasi, kartu Komdigi AXFR + tombol uji SOA/AXFR/IXFR |
+| Block response | IP halaman blokir |
+| SafeSearch | Pilih mesin pencari yang dipaksa SafeSearch |
+| Whitelist | Daftar domain pengecualian (710 bawaan) |
+| Client access | ACL jaringan klien rekursif |
+| Resolver options | ECS, IPv6, DNSSEC, forward-zone, alias resolver, **rate limit** |
+| Network interfaces | Editor `/etc/network/interfaces` + migrasi IP host + sertifikat |
+| DNS inspector | Uji domain (blocked / whitelist / normal) langsung dari resolver |
+| Operations | Refresh blacklist, **Flush cache DNS**, Restart Unbound |
+| Activity log | Riwayat aksi dashboard + event systemd + **rate limit** (retensi 24 jam/200 entri) |
+| Security | Ganti password administrator |
+
+*Keamanan & ketahanan penulisan konfigurasi*
+
+- **Guard penghapusan massal**: menyimpan daftar yang menghapus >20 domain whitelist (atau >1
+  network ACL) sekaligus ditolak sampai dikonfirmasi — mencegah snapshot browser basi
+  menghapus ratusan entri.
+- **Backup otomatis** `<file>.bak-<timestamp>` (maksimum 10) sebelum setiap penulisan
+  whitelist/ACL; penulisan dengan isi identik di-skip.
+- Semua perubahan konfigurasi lewat alur tulis → `unbound-checkconf` → reload, dengan rollback
+  otomatis kalau validasi gagal.
+- Password dashboard disimpan sebagai hash (PBKDF2/bcrypt), session cookie bertanda tangan,
+  CSRF token wajib untuk semua POST.
+
+*Operasional*
+
+- Installer `install.sh` (DNS) + `install-dashboard.sh` (dashboard), `uninstall.sh`,
+  `deploy.sh` untuk mengirim bundle dari laptop ke server (rsync over SSH).
+- Unit systemd: `dnstrust-unbound`, `dnstrust-admin-lite`, `dnstrust-komdigi-sync.timer`,
+  `unbound-blacklist-update.timer`, `unbound-blacklist-manual.service`,
+  `dnstrust-alias-resolver.service`.
+- Firewall nftables (template + `verify-firewall.sh`), smoke test Docker (`test/docker/test.sh`).
 
 ## Syarat (Sebelum Instalasi)
 
+> **Status dukungan sistem operasi:** project ini diuji berjalan di **Debian 13 (trixie)**
+> 64-bit. Debian 12 (bookworm) dan distro lain **belum diuji** — secara teori bisa jalan
+> (binary Unbound disertakan, hanya butuh glibc + libssl3 + libevent + libcdb), tetapi
+> nama paket dan perilaku systemd bisa berbeda. Kalau memakai selain Debian 13, anggap
+> konfigurasi paket di bawah sebagai contoh dan sesuaikan.
+
 **OS**
 
-- Debian 12 (bookworm) versi 64-bit (x86_64)
+- **Debian 13 (trixie)** 64-bit (x86_64) — versi yang diuji
 - Server dijalankan sebagai **root**
 - Berjalan pada bare metal atau VM VMware, KVM/Proxmox, Hyper-V, dan
   VirtualBox. Guest agent hypervisor bersifat opsional dan tidak dibutuhkan
@@ -44,7 +100,7 @@ zetDNS tidak menggunakan RPZ untuk memblokir situs dari daftar domain komdigi ya
 | `openssh-server` | Akses SSH |
 | `nftables` | Firewall |
 | `unbound-anchor` | Keamanan DNSSEC |
-| `dnsutils` | Alat tes DNS (`dig`) |
+| `bind9-dnsutils` | Alat tes DNS (`dig`) — paket `dnsutils` hanya nama transisi |
 | `curl` dan `openssl` | Download & sertifikat |
 | `git` | Untuk clone repository |
 
@@ -53,10 +109,13 @@ Cara menginstal dependensi di Debian:
 ```sh
 apt update
 apt install -y systemd openssh-server nftables unbound-anchor \
-    dnsutils curl openssl ca-certificates libevent-2.1-7 git
+    bind9-dnsutils curl openssl ca-certificates libevent-2.1-7t64 git
 ```
 
-> Catatan: `blcreate`, `unbound`, dan `dnstrust-admin` sudah disertakan dalam project ini, tidak perlu diinstal manual.
+Untuk Debian 12 nama paket libevent masih `libevent-2.1-7` (tanpa `t64`).
+
+> Catatan: `blcreate`, `unbound`, `unbound-checkconf`, `unbound-control`, dan
+> `dnstrust-admin-lite` sudah disertakan dalam project ini; tidak perlu diinstal manual.
 
 ## Cara Install
 
@@ -142,13 +201,37 @@ systemctl is-active dnstrust-unbound
 | Perintah | Fungsi |
 |---|---|
 | `systemctl status dnstrust-unbound` | Status server DNS |
-| `systemctl status dnstrust-admin` | Status dashboard |
-| `systemctl status unbound-blacklist-update.timer` | Status pembaruan daftar blokir (feed lain) |
-| `systemctl status dnstrust-komdigi-sync.timer` | Status cek serial AXFR Komdigi (15 menit) |
+| `systemctl status dnstrust-admin-lite` | Status dashboard |
+| `systemctl restart dnstrust-admin-lite` | Muat ulang proses dashboard (perubahan binary/aset) |
+| `systemctl status unbound-blacklist-update.timer` | Jadwal pembaruan feed (HTTP) |
+| `systemctl status dnstrust-komdigi-sync.timer` | Jadwal cek serial AXFR Komdigi (15 menit) |
+| `systemctl status dnstrust-alias-resolver` | Helper alias loopback (hijack DNS publik) |
 | `sudo /usr/local/sbin/dnstrust-komdigi-sync` | Jalankan satu siklus sinkronisasi Komdigi manual |
-| `sudo /usr/local/sbin/dnstrust-admin reload` | Reload dashboard |
-| `sudo /usr/local/sbin/dnstrust-admin reset-password` | Reset password dashbaord |
+| `sudo /usr/local/sbin/update-dnstrust-blacklist` | Jalankan satu siklus update feed manual |
+| `sudo /usr/local/sbin/dnstrust-control status` | Statistik Unbound (`stats`, `stats_noreset`, `uptime`) |
+| `sudo /usr/local/sbin/dnstrust-control refresh` | Beri tahu worker bahwa CDB sudah diganti (hot-remap) |
 | `sudo /usr/local/sbin/verify-dnstrust-hot-remap` | Verifikasi pergantian CDB tanpa reload resolver |
+| `sudo /usr/local/sbin/unbound-checkconf /etc/unbound/unbound.conf` | Validasi konfigurasi Unbound |
+
+**Reset password dashboard tanpa plaintext lama** (tidak ada subcommand khusus; pakai alur ini):
+
+```sh
+read -r -s -p "Password baru: " PW; echo
+HASH=$(printf '%s' "$PW" | /usr/local/sbin/dnstrust-admin-lite hash-password)
+python3 - "$HASH" <<'PY'
+import json, sys
+p = "/etc/dnstrust-admin/config.json"
+cfg = json.load(open(p))
+cfg["password_hash"] = sys.argv[1]
+json.dump(cfg, open(p, "w"), indent=2)
+PY
+systemctl restart dnstrust-admin-lite
+```
+
+Catatan: `dnstrust-control flush` memakai `flush_zone .`; pada build ini perintah itu **tidak**
+mengosongkan seluruh cache (flush per nama domain bekerja). Untuk mengosongkan cache total
+pakai tombol **Flush cache DNS** di dashboard (memakai `reload`) atau
+`unbound-control -c /etc/unbound/unbound.conf reload`.
 
 Daftar situs blokir diperbarui otomatis sesuai pengaturan interval.
 
@@ -158,13 +241,18 @@ daftar dibaca, jadi file `actions.json` tidak tumbuh terus. Aksi yang masih
 berjalan tidak pernah dibuang; aksi yang terputus karena restart ditandai gagal
 lalu ikut dipangkas setelah 24 jam.
 
-Log ini juga mencatat **semua perubahan konfigurasi dari dashboard** (interval
-sinkronisasi, whitelist, client access, SafeSearch, IP block page, local DNS,
-forward zones, alias resolver, toggle ECS/IPv6/DNSSEC, dan daftar master Komdigi)
-serta **event dari systemd** yang ditulis ke `activity-events.jsonl`:
-`update_blacklist` (feed terjadwal, termasuk "tidak ada perubahan") dan
-`komdigi_sync` (IXFR/AXFR, hanya saat ada transfer atau kegagalan). Event systemd
-diberi label `systemd` di UI.
+Jenis event yang dicatat:
+
+| Aksi | Arti |
+|---|---|
+| `whitelist_change`, `acl_change`, `host_records_change`, `block_ips_change`, `forward_zones_change`, `safesearch_change`, `alias_resolver_ips_change`, `komdigi_masters_change`, `update_interval_minutes_change`, `rate_limit_change` | Perubahan konfigurasi dari dashboard, lengkap dengan diff (mis. `whitelist 711 → 710 entri · −1: contoh.com`) |
+| `apply_settings`, `ecs_toggle`, `ipv6_toggle`, `dnssec_toggle` | Penyimpanan menyeluruh / toggle modul |
+| `update_blacklist`, `komdigi_sync`, `komdigi_probe` | Feed terjadwal, transfer AXFR/IXFR Komdigi, dan uji master dari dashboard (label `systemd` bila berasal dari unit) |
+| `flush_cache` | Tombol Flush cache DNS (detail: jumlah entri cache sebelum → sesudah + durasi) |
+| `restart_unbound` | Restart resolver (pesan akhir memverifikasi unbound benar-benar aktif) |
+| `rate_limit_hit` | Unbound menolak query karena rate limit (detail: jumlah query ditolak per IP / per domain). Dibatasi satu event per 5 menit agar serangan panjang tidak membanjiri log |
+| `network_interfaces_change`, `network_interfaces_restore` | Edit/pulihkan `/etc/network/interfaces` |
+| `login_success`, `login_failed` | Login dashboard (IP + user-agent) |
 
 Setiap **login dashboard** juga dicatat: `login_success` dan `login_failed`
 dengan alamat IP klien dan user-agent di kolom detail. Login gagal dibatasi satu
@@ -191,7 +279,7 @@ dan sertifikat dashboard — tidak perlu dua langkah:
 
 **Whitelist tidak disentuh** oleh proses ini (ada regression test
 `TestSyncHostDoesNotTouchWhitelist`), dan installer hanya membuat
-`/etc/unbound/whitelist.conf` bila berkasnya belum ada — jadi 682 domain default
+`/etc/unbound/whitelist.conf` bila berkasnya belum ada — jadi **710 domain** bawaan
 aman saat ganti IP host maupun upgrade.
 
 Yang tidak perlu diubah: `unbound.conf` memakai `interface-automatic: yes`, jadi
@@ -327,6 +415,127 @@ File aturan ada di `/etc/nftables.conf`. Contoh membuka port 80:
    ```
 
 > Perhatian: aturan `policy drop` membuat semua koneksi lain ditolak. Pastikan port SSH (22) dan DNS (53) tidak dihapus dari file, dan selalu tes dari terminal lain sebelum meninggalkan sesi SSH.
+
+### Rate limit (per IP klien & per domain)
+
+Ada di **Resolver options → Rate limit**. Default **nonaktif**; angka bawaan diturunkan dari
+beban puncak terukur (p50 ~840 qps, p99 ~1.366 qps, max 1.568 qps pada uji beban):
+
+| Field | Direktif | Default |
+|---|---|---|
+| Batas per IP klien | `ip-ratelimit` | 5000 query/detik |
+| Faktor lonjakan per IP | `ip-ratelimit-factor` | 10 |
+| Backoff klien pelanggar | `ip-ratelimit-backoff` | no |
+| Batas per domain | `ratelimit` | 2000 query/detik |
+| Faktor lonjakan per domain | `ratelimit-factor` | 10 |
+
+- Disimpan di `/etc/unbound/ratelimit.conf` (di-include dari blok `server:` pada
+  `unbound.conf`; include ditambahkan otomatis kalau belum ada). Nilai pilihan operator
+  tetap tersimpan di komentar `# values:` saat fitur dimatikan, jadi form tidak kosong.
+- Aktif/nonaktif berlaku lewat `reload` — **tidak perlu restart** Unbound.
+- Saat ada query ditolak, Activity log mencatat **`rate_limit_hit`** (mis.
+  `31.092 query ditolak dalam 30s (per IP 31.092 · per domain 0)`), dan metrik
+  **Protection → IP rate limited** di halaman Operations ikut naik.
+- Peringatan: satu IP bisa mewakili banyak pelanggan (CGNAT). Jangan kecilkan batas per IP di
+  bawah ~2× beban puncak resolver — cek grafik/angka `qps` dulu di Overview/Metrics explorer.
+
+Verifikasi manual:
+
+```sh
+unbound-control -c /etc/unbound/unbound.conf get_option ip-ratelimit
+unbound-control -c /etc/unbound/unbound.conf get_option ratelimit
+unbound-control -c /etc/unbound/unbound.conf stats_noreset | grep ratelimit
+```
+
+Catatan uji: `ip-ratelimit` **tidak** berlaku untuk `127.0.0.1` (loopback selalu lolos), jadi
+menguji dari server sendiri harus memakai source IP lain, misalnya `s.bind(("203.0.113.10",0))`.
+
+### Flush cache DNS (Operations)
+
+Tombol **Flush cache DNS** menjalankan: validasi konfigurasi (`unbound-checkconf`) →
+`unbound-control reload` → catat jumlah entri cache sebelum/sesudah ke Activity log
+(`Cache DNS dibersihkan · cache pesan 7.727 → 0 · rrset 13.446 → 0 · 18 ms · unbound tetap jalan`).
+
+- Tidak me-restart proses, jadi DNS tidak putus dan dashboard tetap hidup.
+- `flush_zone <nama>` bekerja per domain, tetapi `flush_zone .` pada build ini **tidak**
+  mengosongkan seluruh cache — karena itu tombol ini memakai `reload`.
+- Setelah flush, cache hit turun dan trafik upstream naik 1–2 menit; itu normal.
+
+### Proteksi penulisan konfigurasi
+
+- **Guard penghapusan massal**: menyimpan daftar yang menghapus lebih dari 20 domain whitelist
+  (atau lebih dari 1 network ACL) sekaligus akan ditolak (HTTP 422 `mass_removal`) sampai
+  operator mengonfirmasi. Tujuannya menahan snapshot browser basi / payload API kosong.
+- **Backup otomatis**: sebelum menulis, `whitelist.conf` dan `acl.conf` disalin ke
+  `<file>.bak-<YYYYMMDD-HHMMSS>` (maksimum 10 salinan terbaru). Penulisan dengan isi identik
+  di-skip, jadi tidak ada backup/reload sia-sia.
+- Semua penyimpanan memakai urutan tulis → `unbound-checkconf` → reload, dengan rollback
+  otomatis ke kondisi sebelumnya kalau validasi gagal.
+
+### Blacklist manual (domain/URL)
+
+Kartu di halaman **Blacklist source**: tambah domain atau URL (path diabaikan, host dipakai),
+lihat status pending/aktif, **dedupe** entri kembar, **apply** (bangun CDB + hot-remap), dan
+hapus entri. Input yang tidak valid (IP mentah, `localhost`, karakter aneh) masuk daftar
+`rejected`; domain yang sudah ada di whitelist ditolak dengan HTTP 409 agar tidak saling
+bertabrakan.
+
+### EDNS Client Subnet (ECS)
+
+Toggle **ECS** di Resolver options mengaktifkan modul `subnetcache` sehingga subnet klien
+diteruskan ke upstream dan jawaban CDN/geo-DNS lebih dekat ke klien. Direktifnya ada di
+`/etc/unbound/ecs.conf`:
+
+```
+client-subnet-zone: .
+client-subnet-always-forward: yes
+send-client-subnet: 0.0.0.0/0
+```
+
+- Privasi: `/0` mengirim prefix penuh klien. Perkecil (mis. `0.0.0.0/24`) untuk mengurangi
+  presisi yang dikirim ke upstream.
+- Kalau klien mencapai resolver lewat IP privat/CGNAT, ECS membawa subnet privat yang tidak
+  bisa dipakai CDN — hasilnya tetap "edge terdekat server", bukan terdekat pelanggan.
+- Uji: `dig @127.0.0.1 <domain-cdn> A +short` vs `dig @127.0.0.1 <domain-cdn> A +subnet=<klien>/24 +short`.
+  IP yang berbeda = ECS diteruskan dan CDN menyesuaikan.
+
+### Alias resolver (hijack DNS publik)
+
+Halaman **Resolver options → Alias resolver** mengelola daftar IP publik (mis. `8.8.8.8`,
+`1.1.1.1`) yang di-hijack: helper `/usr/local/libexec/dnstrust-alias-resolver` membuat alias
+loopback di server dan (di router MikroTik) static route ke IP tersebut. Satu IP per baris;
+**menghapus baris = IP itu dikecualikan dari hijack**. Setiap perubahan daftar memicu
+penyesuaian alias dan restart Unbound agar listener mengikuti.
+
+### Deploy & upgrade dari laptop
+
+`deploy.sh` mengirim bundle (`install.sh`, `uninstall.sh`, `src/`) ke server lalu instalasi
+dijalankan di sana:
+
+```sh
+# sekali saja: isi target deploy (berkas ini di-.gitignore, tidak ikut repo)
+printf 'VPS_HOST=203.0.113.10\nVPS_PORT=2244\nVPS_USER=root\nREMOTE_DIR=/opt/dnstrust-release\n' > .deploy.env
+
+./deploy.sh --dry-run     # lihat file yang akan dikirim
+./deploy.sh               # kirim bundle (bangun binary linux/amd64 dulu kalau ada Go)
+./deploy.sh --delete      # sinkron penuh, hapus file stale di remote
+```
+
+Setelah bundle terkirim, di server:
+
+```sh
+cd /opt/dnstrust-release && ./install.sh                  # instalasi/upgrade DNS + dashboard
+# atau hanya dashboard:
+sh src/scripts/install-dashboard.sh /opt/dnstrust-release
+```
+
+- Installer mem-**backup** berkas runtime ke `/var/backups/dnstrust-install-*` dan
+  `/var/backups/dnstrust-admin-lite-preinstall-*` sebelum menimpa.
+- Berkas yang **tidak** ditimpa saat upgrade (hanya dibuat kalau belum ada):
+  `whitelist.conf`, `acl.conf`, `ratelimit.conf`, `alias-resolver.ips`, `komdigi-masters.conf`,
+  `/etc/dnstrust-admin/config.json`.
+- `install-dashboard.sh` melakukan `systemctl enable` + **restart** service; `enable --now`
+  saja tidak me-reload proses yang sudah berjalan.
 
 ## Cara Menghapus (Uninstall)
 

@@ -794,11 +794,12 @@ func (s *Server) execute(actionID, action string, payload json.RawMessage) error
 		}
 		return s.unbound.Apply(merged)
 	case "flush_cache":
-		// CATATAN PENTING: di build fork ini `unbound-control flush_zone .`
-		// mengembalikan "ok" tapi TIDAK mengosongkan cache (msg.cache.count tetap).
-		// Yang benar-benar mengosongkan adalah `reload` — ia memuat ulang config
-		// dan membuang seluruh cache, tanpa menghentikan proses (dashboard tetap
-		// hidup karena Requires=unbound hanya memengaruhi stop/restart proses).
+		// CATATAN: `unbound-control flush_zone <nama>` bekerja per domain, tetapi
+		// `flush_zone .` TIDAK mengosongkan seluruh cache (diuji: msg.cache.count
+		// tetap, TTL record tidak naik kembali). Yang mengosongkan total adalah
+		// `reload` — ia memuat ulang config dan membuang seluruh cache, tanpa
+		// menghentikan proses (dashboard tetap hidup karena Requires=unbound hanya
+		// memengaruhi stop/restart proses).
 		// Config divalidasi dulu supaya reload tidak pernah menolak berkas rusak.
 		s.actions.SetProgress(actionID, "validasi konfigurasi & membersihkan cache…")
 		if out, err := exec.Command(s.cfg.UnboundCheckconf, s.cfg.UnboundConfig).CombinedOutput(); err != nil {
