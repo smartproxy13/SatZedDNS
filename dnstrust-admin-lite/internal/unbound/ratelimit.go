@@ -24,10 +24,14 @@ type RateLimit struct {
 }
 
 const (
-	// Default diturunkan dari beban puncak terukur resolver (1.568 qps pada
-	// 2026-12-14): per IP ~3,2x puncak, per domain ~1,3x puncak. Bukan angka
-	// kecil seperti 50/s karena satu IP bisa mewakili banyak pelanggan (CGNAT).
-	rateLimitDefaultIPRPS     = 5000
+	// Default diturunkan dari beban resolver untuk MAKSIMUM 5.000 pelanggan
+	// (2026-12): rata-rata ~87 qps, puncak ~1.400 qps, top talker ~96 qps per
+	// IP. ip 1000/s = ~10x headroom klien terberat sekaligus 71% puncak
+	// agregat, jadi satu IP tidak bisa menelan seluruh kapasitas resolver.
+	// Domain 2000/s = ~1,4x puncak, menahan banjir random-name/DGA.
+	// Bukan angka kecil seperti 50/s karena satu IP bisa mewakili banyak
+	// pelanggan (CGNAT).
+	rateLimitDefaultIPRPS     = 1000
 	rateLimitDefaultDomainRPS = 2000
 	rateLimitDefaultFactor    = 10
 	rateLimitMaxRPS           = 100000

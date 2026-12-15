@@ -29,8 +29,19 @@ func TestRateLimitValidate(t *testing.T) {
 	}
 }
 
-// Berkas bawaan nonaktif: direktif 0, tapi angka pilihan admin tetap tersimpan
-// di komentar supaya form tidak kosong setelah fitur dimatikan.
+// Default sizing = maksimum 5.000 pelanggan: ip 1000/s, domain 2000/s.
+// Angka ini yang dipakai form dan berkas seed; jangan diubah tanpa mengukur
+// ulang beban (lihat komentar di ratelimit.go).
+func TestRateLimitDefaultSizing(t *testing.T) {
+	def := defaultRateLimit()
+	if def.IPRPS != 1000 || def.DomainRPS != 2000 || def.IPFactor != 10 || def.DomainFactor != 10 {
+		t.Fatalf("default sizing salah: %+v", def)
+	}
+	if def.Enabled {
+		t.Fatal("default harus nonaktif")
+	}
+}
+
 func TestRateLimitWriteRead(t *testing.T) {
 	m, dir := fixture(t)
 	path := filepath.Join(dir, "ratelimit.conf")

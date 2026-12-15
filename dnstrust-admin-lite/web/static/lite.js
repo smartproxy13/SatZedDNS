@@ -318,12 +318,12 @@
     fillRateLimit(settings);
   }
 
-  // fillRateLimit mengisi form dari settings.rate_limit; default mengikuti
-  // angka yang diturunkan dari beban puncak resolver (ip 5000/s, domain 2000/s).
+  // fillRateLimit mengisi form dari settings.rate_limit; default = sizing
+  // maksimum 5.000 pelanggan (ip 1000/s, domain 2000/s).
   function fillRateLimit(settings) {
     if (!$('rateLimitEnabled')) return;
     const rate = (settings && settings.rate_limit) || {};
-    const ipRPS = Number.isFinite(rate.ip_rps) ? rate.ip_rps : 5000;
+    const ipRPS = Number.isFinite(rate.ip_rps) ? rate.ip_rps : 1000;
     const domainRPS = Number.isFinite(rate.domain_rps) ? rate.domain_rps : 2000;
     $('rateLimitEnabled').checked = Boolean(rate.enabled);
     $('rateLimitIPRPS').value = ipRPS;

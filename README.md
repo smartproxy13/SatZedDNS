@@ -421,12 +421,14 @@ File aturan ada di `/etc/nftables.conf`. Contoh membuka port 80:
 
 ### Rate limit (per IP klien & per domain)
 
-Ada di **Resolver options → Rate limit**. Default **nonaktif**; angka bawaan diturunkan dari
-beban puncak terukur (p50 ~840 qps, p99 ~1.366 qps, max 1.568 qps pada uji beban):
+Ada di **Resolver options → Rate limit**. Default **nonaktif**; angka di bawah adalah sizing
+untuk **maksimum 5.000 pelanggan**, diturunkan dari beban terukur (rata-rata 96,8 qps selama
+53 jam, p50 ~840 qps, p99 ~1.366 qps, max 1.568 qps pada uji beban, top talker 96 qps per IP
+dari 589 qps inbound / 508 sumber unik):
 
-| Field | Direktif | Default |
+| Field | Direktif | Nilai |
 |---|---|---|
-| Batas per IP klien | `ip-ratelimit` | 5000 query/detik |
+| Batas per IP klien | `ip-ratelimit` | 1000 query/detik |
 | Faktor lonjakan per IP | `ip-ratelimit-factor` | 10 |
 | Backoff klien pelanggar | `ip-ratelimit-backoff` | no |
 | Batas per domain | `ratelimit` | 2000 query/detik |
@@ -439,8 +441,12 @@ beban puncak terukur (p50 ~840 qps, p99 ~1.366 qps, max 1.568 qps pada uji beban
 - Saat ada query ditolak, Activity log mencatat **`rate_limit_hit`** (mis.
   `31.092 query ditolak dalam 30s (per IP 31.092 · per domain 0)`), dan metrik
   **Protection → IP rate limited** di halaman Operations ikut naik.
-- Peringatan: satu IP bisa mewakili banyak pelanggan (CGNAT). Jangan kecilkan batas per IP di
-  bawah ~2× beban puncak resolver — cek grafik/angka `qps` dulu di Overview/Metrics explorer.
+- Rasional `ip-ratelimit` 1000: top talker terukur ~96 qps per IP, jadi 1000 = ~10x headroom
+  untuk klien terberat, sekaligus 71% puncak agregat (1.400 qps) — satu IP tidak bisa menelan
+  seluruh kapasitas resolver. Kalau di kemudian hari satu IP publik dipakai bersama banyak
+  pelanggan (CGNAT pool besar), ukur dulu top talker per IP dengan
+  `tcpdump -nn -q "udp dst port 53 and dst host <IP-resolver>"` lalu hitung `qps` per sumber;
+  jangan turunkan batas per IP di bawah ~5x top talker.
 
 Verifikasi manual:
 
@@ -449,6 +455,24 @@ unbound-control -c /etc/unbound/unbound.conf get_option ip-ratelimit
 unbound-control -c /etc/unbound/unbound.conf get_option ratelimit
 unbound-control -c /etc/unbound/unbound.conf stats_noreset | grep ratelimit
 ```
+
+### Kapasitas klien (sizing 5.000 pelanggan)
+
+Rate limit hanya membatasi laju; kapasitas bersamaan diatur direktif lain di
+`src/etc/unbound/unbound.conf`:
+
+| Direktif | Nilai | Arti |
+|---|---|---|
+| `num-threads` | 4 | thread worker (8 core → 4 sudah cukup untuk ~1.400 qps) |
+| `incoming-num-tcp` | 200 | buffer TCP **per thread** → 4×200 = ~800 koneksi TCP bersamaan (16% pelanggan) |
+| `outgoing-num-tcp` | 100 | buffer TCP keluar **per thread** → 4×100 = 400 koneksi ke server authoritative (TC=1 + DNSSEC) |
+| `num-queries-per-thread` | 2048 | 4×2048 = 8.192 query in-flight (aman walau upstream lambat 5 detik) |
+
+`incoming-num-tcp` dibaca saat worker init, jadi **hanya berlaku setelah restart** (`reload` tidak
+cukup). Default 10/thread (40 koneksi) terlalu kecil: `edns-buffer-size: 1232` memicu TC=1 pada
+jawaban besar sehingga klien fallback ke TCP. Uji: 200 `dig +tcp` paralel harus semuanya terjawab,
+dan `ss -tn state established "( sport = :53 )" | wc -l` kembali rendah setelah selesai.
+Memori tambahan ~200 × 4 × 64 KB ≈ 51 MB.
 
 Catatan uji: `ip-ratelimit` **tidak** berlaku untuk `127.0.0.1` (loopback selalu lolos), jadi
 menguji dari server sendiri harus memakai source IP lain, misalnya `s.bind(("203.0.113.10",0))`.
