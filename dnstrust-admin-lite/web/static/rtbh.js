@@ -25,6 +25,7 @@
   const peerKind = (state) => {
     const text = String(state || '').toLowerCase();
     if (text.includes('estab')) return 'ok';
+    if (text.includes('disabled')) return 'warn';
     if (text.includes('down') || text.includes('idle') || text.includes('start')) return 'warn';
     return 'warn';
   };
@@ -342,6 +343,7 @@
         <td>${badge}</td><td>${esc(peer.since || '—')}</td>
         <td>${num(peer.imported)}</td><td>${num(peer.exported)}</td>
         <td class="lite-actions">
+          <button class="button subtle" type="button" data-rtbh-peer-toggle="${peer.id}" data-rtbh-peer-enabled="${peer.enabled ? '1' : '0'}" data-rtbh-peer-name="${esc(peer.name)}">${peer.enabled ? 'Nonaktifkan' : 'Aktifkan'}</button>
           <button class="button subtle" type="button" data-rtbh-peer-edit="${peer.id}">Ubah</button>
           <button class="button danger" type="button" data-rtbh-peer-del="${peer.id}" data-rtbh-peer-name="${esc(peer.name)}">Hapus</button>
         </td></tr>`;
@@ -614,7 +616,7 @@
 
     // delegasi tombol di tabel (tanpa onclick inline)
     document.addEventListener('click', async (event) => {
-      const button = event.target.closest('button[data-rtbh-bl-del],button[data-rtbh-feed-edit],button[data-rtbh-feed-sync],button[data-rtbh-feed-toggle],button[data-rtbh-feed-del],button[data-rtbh-wl-del],button[data-rtbh-wlgroup-del],button[data-rtbh-wlasn-del],button[data-rtbh-peer-edit],button[data-rtbh-peer-del]');
+      const button = event.target.closest('button[data-rtbh-bl-del],button[data-rtbh-feed-edit],button[data-rtbh-feed-sync],button[data-rtbh-feed-toggle],button[data-rtbh-feed-del],button[data-rtbh-wl-del],button[data-rtbh-wlgroup-del],button[data-rtbh-wlasn-del],button[data-rtbh-peer-edit],button[data-rtbh-peer-toggle],button[data-rtbh-peer-del]');
       if (!button) return;
       const dataset = button.dataset;
       try {
@@ -653,6 +655,12 @@
           await loadWhitelist();
         } else if (dataset.rtbhPeerEdit) {
           fillPeerForm(dataset.rtbhPeerEdit);
+        } else if (dataset.rtbhPeerToggle) {
+          const wasEnabled = dataset.rtbhPeerEnabled === '1';
+          if (wasEnabled && !confirm(`Nonaktifkan peer ${dataset.rtbhPeerName}? Sesi BGP diputus dan rutenya ditarik dari BIRD.`)) return;
+          const result = await api('peers/toggle', { method: 'POST', body: JSON.stringify({ id: dataset.rtbhPeerToggle }) });
+          toast(`Peer ${result.name} ${result.enabled ? 'diaktifkan' : 'dinonaktifkan'}${result.synced ? '' : ' (sync BIRD gagal)'}`);
+          await loadPeers();
         } else if (dataset.rtbhPeerDel) {
           if (!confirm(`Hapus peer ${dataset.rtbhPeerName}?`)) return;
           await api('peers/delete', { method: 'POST', body: JSON.stringify({ id: dataset.rtbhPeerDel }) });
