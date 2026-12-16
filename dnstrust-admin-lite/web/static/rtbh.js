@@ -140,9 +140,12 @@
   }
 
   async function loadOverview() {
-    const [stats, peers] = await Promise.all([
+    const [stats, peers, wl, wlAsn, wlGroups] = await Promise.all([
       api(`stats?days=${state.days}`),
-      api('peers').catch(() => ({ items: [] }))
+      api('peers').catch(() => ({ items: [] })),
+      api('whitelist?per=1').catch(() => ({ total: 0 })),
+      api('whitelist/asn').catch(() => ({ items: [] })),
+      api('whitelist/groups').catch(() => ({ items: [] }))
     ]);
 
     setText('rtbhKpiPrefix', num(stats.current));
@@ -153,6 +156,15 @@
     setText('rtbhKpiPeers', `${established}/${(peers.items || []).length}`);
     setText('rtbhKpiPeersDetail', established === (peers.items || []).length && established > 0 ? 'semua sesi established' : 'periksa halaman peers');
     setText('rtbhSnapAt', stats.last_snapshot ? stats.last_snapshot.replace('T', ' ') : 'belum ada snapshot');
+
+    // Whitelist: pisahkan entri manual (IP) dari entri hasil whitelist ASN.
+    const whitelistTotal = Number(wl.total || 0);
+    const asnPrefixes = (wlGroups.items || []).filter((g) => g.asn).reduce((sum, g) => sum + Number(g.total || 0), 0);
+    const asnCount = (wlAsn.items || []).length;
+    setText('rtbhOvWlIp', num(Math.max(0, whitelistTotal - asnPrefixes)));
+    setText('rtbhOvWlAsn', `${num(asnCount)} ASN`);
+    setText('rtbhOvWlAsnPrefix', num(asnPrefixes));
+    setText('rtbhOvWlTotal', num(whitelistTotal));
 
     drawChart(stats.series || []);
 
