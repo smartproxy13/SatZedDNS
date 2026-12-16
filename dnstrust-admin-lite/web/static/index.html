@@ -272,12 +272,13 @@
           <div class="page-header"><div><span class="overline">Mitigation</span><h1>RTBH blacklist</h1><p>Daftar prefix yang diumumkan sebagai blackhole ke router.</p></div><span id="rtbhBlStatus" class="form-status">—</span></div>
           <div class="settings-layout wide lite-stack">
             <article class="settings-card">
-              <header><span class="setting-icon">＋</span><div><h2>Tambah prefix manual</h2><p>Satu prefix per baris. Whitelist tetap menang: prefix terlindungi otomatis ditolak. Perubahan langsung disinkronkan ke BIRD.</p></div><div class="lite-actions"><button class="button primary" type="submit" form="rtbhBlForm">Tambah &amp; blokir</button></div></header>
+              <header><span class="setting-icon">＋</span><div><h2>Tambah prefix manual</h2><p>Satu prefix per baris. Whitelist tetap menang: prefix terlindungi otomatis ditolak. Perubahan langsung disinkronkan ke BIRD.</p></div></header>
               <form id="rtbhBlForm">
                 <div class="field"><label for="rtbhBlPrefixes">Prefix</label><textarea id="rtbhBlPrefixes" rows="5" spellcheck="false" placeholder="203.0.113.10&#10;198.51.100.0/24"></textarea></div>
                 <div class="lite-form-grid">
                   <div class="field"><label for="rtbhBlReason">Label</label><input id="rtbhBlReason" type="text" maxlength="120" placeholder="Manual"></div>
                   <div class="field"><label for="rtbhBlMinLen">Minimum prefix length</label><input id="rtbhBlMinLen" type="number" min="0" max="128" placeholder="host-only"></div>
+                  <div class="field field-action"><button class="button primary" type="submit">Tambah &amp; blokir</button></div>
                 </div>
                 <footer><span>Perubahan langsung disinkronkan ke BIRD.</span></footer>
               </form>
@@ -325,16 +326,20 @@
           <div class="page-header"><div><span class="overline">Pengecualian</span><h1>RTBH whitelist</h1><p>Prefix dan ASN yang tidak boleh diblokir. Containment berlaku: /24 melindungi /32 di dalamnya.</p></div><span id="rtbhWlTotal" class="form-status">—</span></div>
           <div class="settings-layout wide lite-stack">
             <article class="settings-card">
-              <header><span class="setting-icon">＋</span><div><h2>Tambah prefix</h2><p>Satu prefix per baris; blok yang tercakup langsung dicabut. Whitelist menang atas feed maupun entri manual.</p></div><div class="lite-actions"><button class="button subtle" type="submit" form="rtbhWlAsnForm">Ambil &amp; lindungi</button><button class="button primary" type="submit" form="rtbhWlForm">Tambah whitelist</button></div></header>
+              <header><span class="setting-icon">＋</span><div><h2>Tambah prefix</h2><p>Satu prefix per baris; blok yang tercakup langsung dicabut. Whitelist menang atas feed maupun entri manual.</p></div></header>
               <form id="rtbhWlForm">
                 <div class="field"><label for="rtbhWlPrefixes">Prefix</label><textarea id="rtbhWlPrefixes" rows="4" spellcheck="false" placeholder="203.0.113.0/24&#10;2001:db8::/32"></textarea></div>
-                <div class="field"><label for="rtbhWlReason">Label</label><input id="rtbhWlReason" type="text" maxlength="120" placeholder="Manual"></div>
+                <div class="lite-form-grid">
+                  <div class="field"><label for="rtbhWlReason">Label</label><input id="rtbhWlReason" type="text" maxlength="120" placeholder="Manual"></div>
+                  <div class="field field-action"><button class="button primary" type="submit">Tambah whitelist</button></div>
+                </div>
                 <footer><span>Whitelist menang atas feed maupun entri manual.</span></footer>
               </form>
               <form id="rtbhWlAsnForm">
                 <div class="lite-form-grid">
                   <div class="field"><label for="rtbhWlAsn">Whitelist per ASN</label><input id="rtbhWlAsn" type="number" min="1" placeholder="15169"></div>
                   <div class="field"><label for="rtbhWlAsnNote">Catatan</label><input id="rtbhWlAsnNote" type="text" maxlength="120" placeholder="Google"></div>
+                  <div class="field field-action"><button class="button primary" type="submit">Ambil &amp; lindungi</button></div>
                 </div>
                 <label class="lite-check"><input id="rtbhWlAsnAggregate" type="checkbox" checked> Agregasi prefix (buang more-specific)</label>
                 <footer><span>Prefix diambil dari RIPEstat saat disimpan.</span></footer>
