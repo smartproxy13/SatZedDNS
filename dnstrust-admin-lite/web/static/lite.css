@@ -37,3 +37,8 @@
 .activity-status.error{color:var(--red);border-color:color-mix(in srgb,var(--red) 34%,var(--border));background:color-mix(in srgb,var(--red) 9%,transparent)}
 .activity-status.warning,.activity-status.running,.activity-status.queued{color:var(--amber);border-color:color-mix(in srgb,var(--amber) 34%,var(--border));background:color-mix(in srgb,var(--amber) 10%,transparent)}
 .activity-item.running{border-left:2px solid var(--amber)}
+
+/* Tombol aksi RTBH ditaruh di header kartu (bukan footer): badge + tombol
+   sejajar rata kanan, tetap membungkus di layar sempit. */
+.settings-card>header>.lite-actions{flex-wrap:wrap;align-items:center;justify-content:flex-end;margin-left:auto}
+.page-header>.lite-actions{flex-wrap:wrap;align-items:center}
