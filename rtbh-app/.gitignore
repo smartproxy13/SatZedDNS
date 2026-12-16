@@ -1,20 +1,19 @@
-.env
+# Python
 __pycache__/
 *.pyc
-*.orig
-*.log
-run-bird/
-static/uploads/
-.hermes/
-.deploy_hash
-migrasi_db.sql*
-.DS_Store
 .venv/
 venv/
-Bootstrap-Admin-Template/
 
-# Target deploy lokal (kompatibilitas deploy.sh root) + dump/backup
+# Konfigurasi & rahasia lokal (nilai asli ada di /etc/default/rtbh-app di server)
+.env
 .deploy.env
-*.dump
+
+# Log & artefak sementara
+*.log
+*.orig
 *.bak
-snapshots/
+*.dump
+
+# Catatan kerja agent + berkas OS
+.hermes/
+.DS_Store
