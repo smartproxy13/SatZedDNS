@@ -14,7 +14,7 @@
     overview:'Overview', statistics:'Metrics explorer', update:'Blacklist source', blockpage:'Block response',
     safesearch:'SafeSearch', whitelist:'Whitelist', acl:'Client access', resolver:'Resolver options',
     network:'Network interfaces',
-    'domain-test':'DNS inspector', operations:'Operations', logs:'Logs', security:'Security',
+    'domain-test':'DNS inspector', 'rtbh-inspector':'RTBH inspector', operations:'Operations', logs:'Logs', security:'Security',
     'rtbh-overview':'RTBH overview', 'rtbh-blacklist':'RTBH blacklist', 'rtbh-feeds':'RTBH feeds',
     'rtbh-whitelist':'RTBH whitelist', 'rtbh-peers':'RTBH peers'
   };

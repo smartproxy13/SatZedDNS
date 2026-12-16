@@ -371,6 +371,45 @@
     $('rtbhPeerForm').reset();
   }
 
+  // ------------------------------------------------------- RTBH inspector
+  // Cari satu IP di database blacklist: prefix yang mencakup + sumber (feed/peer).
+  async function loadInspector() {
+    if ($('rtbhInspectIp')) $('rtbhInspectIp').focus();
+  }
+
+  async function runInspect(ip) {
+    const data = await api('inspect?ip=' + encodeURIComponent(ip));
+    const matches = data.matches || [];
+    const wl = data.whitelist || [];
+
+    const badge = $('rtbhInspectBadge');
+    if (badge) {
+      badge.textContent = data.blocked ? 'DIBLOKIR' : (data.whitelisted ? 'WHITELIST' : 'TIDAK DIBLOKIR');
+    }
+    setText('rtbhInspectSummary', data.blocked
+      ? `${data.ip} diblokir oleh ${matches.length} prefix · sumber: ${(data.sources || []).join(', ') || '—'}`
+      : `${data.ip} tidak ada di database blacklist${data.whitelisted ? ' (dilindungi whitelist)' : ''}.`);
+
+    const rows = matches.map((m) => {
+      const chips = (m.sources || []).map((s) =>
+        `<span class="rtbh-chip ${s.kind === 'feed' ? 'ibgp' : 'ebgp'}" title="${esc(s.kind)}">${esc(s.name)}</span>`
+      ).join(' ');
+      return `<tr>
+        <td>${esc(m.prefix)}</td>
+        <td>${esc(m.reason || '—')}</td>
+        <td>${chips || '—'}</td>
+        <td>${esc((m.created_at || '—').replace('T', ' '))}</td></tr>`;
+    });
+    $('rtbhInspectRows').innerHTML = rows.length
+      ? rows.join('')
+      : '<tr><td colspan="4">Tidak ada prefix blacklist yang mencakup IP ini.</td></tr>';
+
+    setText('rtbhInspectNote', wl.length
+      ? `Dilindungi whitelist: ${wl.map((w) => w.prefix + (w.reason ? ` (${w.reason})` : '')).join(', ')}`
+      : 'Tidak ada entri whitelist yang mencakup IP ini.');
+    setText('rtbhInspectStatus', `Diperiksa: ${data.ip}`);
+  }
+
   // ------------------------------------------------------------------- logs
   // Satu halaman untuk dua sumber:
   //   RTBH -> API v1 /logs (system_logs: feed, whitelist, BIRD)
@@ -634,6 +673,14 @@
       } catch (error) { toast(error.message, true); }
     });
 
+    // RTBH inspector
+    $('rtbhInspectForm')?.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const ip = ($('rtbhInspectIp')?.value || '').trim();
+      if (!ip) return;
+      try { await runInspect(ip); } catch (error) { toast(error.message, true); }
+    });
+
     // logs (satu halaman, dua sumber)
     $('logRefresh')?.addEventListener('click', () => loadLogs().catch((error) => toast(error.message, true)));
     $('logSource')?.addEventListener('change', () => {
@@ -755,6 +802,7 @@
     'rtbh-feeds': loadFeeds,
     'rtbh-whitelist': loadWhitelist,
     'rtbh-peers': loadPeers,
+    'rtbh-inspector': loadInspector,
     'logs': loadLogs,
     'operations': loadSettings
   };

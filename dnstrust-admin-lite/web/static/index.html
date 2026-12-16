@@ -44,6 +44,7 @@
         <div class="nav-group">
           <p>Operate</p>
           <a href="#domain-test" data-nav="domain-test"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg><span>DNS inspector</span></a>
+          <a href="#rtbh-inspector" data-nav="rtbh-inspector"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5M8 10.5h5M10.5 8v5"/></svg><span>RTBH inspector</span></a>
           <a href="#operations" data-nav="operations"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1-2.8 2.8-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.6v.2h-4V21a1.7 1.7 0 0 0-1-1.6 1.7 1.7 0 0 0-1.9.3l-.1.1L4.2 17l.1-.1a1.7 1.7 0 0 0 .3-1.9A1.7 1.7 0 0 0 3 14H2.8v-4H3a1.7 1.7 0 0 0 1.6-1 1.7 1.7 0 0 0-.3-1.9L4.2 7 7 4.2l.1.1A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1-1.6v-.2h4V3a1.7 1.7 0 0 0 1 1.6 1.7 1.7 0 0 0 1.9-.3l.1-.1L19.8 7l-.1.1a1.7 1.7 0 0 0-.3 1.9 1.7 1.7 0 0 0 1.6 1h.2v4H21a1.7 1.7 0 0 0-1.6 1Z"/></svg><span>Operations</span></a>
           <a href="#logs" data-nav="logs"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h10l4 4v12H5z"/><path d="M8 12h8M8 16h5M15 4v5h4"/></svg><span>Logs</span></a>
         </div>
@@ -402,6 +403,24 @@
             </div>
             <div class="table-scroll"><table class="metrics-table lite-table"><thead><tr><th>Waktu</th><th>Sumber</th><th>Level</th><th>Aksi</th><th>Detail</th></tr></thead><tbody id="logRows"><tr><td colspan="5">Memuat…</td></tr></tbody></table></div>
             <footer><span id="logPageInfo">—</span><div class="lite-actions"><button id="logPrev" class="button subtle" type="button">‹ Sebelumnya</button><button id="logNext" class="button subtle" type="button">Berikutnya ›</button></div></footer>
+          </article>
+        </section>
+
+        <section class="page-view" data-page="rtbh-inspector">
+          <div class="page-header"><div><span class="overline">RTBH</span><h1>RTBH inspector</h1><p>Cek satu IP di database blacklist: status blokir, prefix yang mencakupnya, dan sumber asalnya (feed URL atau peer BGP).</p></div></div>
+          <article class="settings-card">
+            <header><span class="setting-icon">⌕</span><div><h2>Cek IP</h2><p>IPv4 atau IPv6. Hasil menampilkan prefix paling spesifik lebih dulu.</p></div></header>
+            <form id="rtbhInspectForm">
+              <div class="lite-form-grid">
+                <div class="field"><label for="rtbhInspectIp">Alamat IP</label><p>Contoh: 178.128.123.150 · 2a02:3100:1a19:7b00:29c6:f36c:fbbe:86c</p><input id="rtbhInspectIp" type="text" placeholder="178.128.123.150" autocomplete="off" spellcheck="false" required></div>
+              </div>
+              <footer><span id="rtbhInspectStatus">Belum ada pemeriksaan.</span><button class="button primary" type="submit">Cek IP</button></footer>
+            </form>
+          </article>
+          <article class="settings-card">
+            <header><span class="setting-icon">◉</span><div><h2>Hasil</h2><p id="rtbhInspectSummary">Masukkan IP untuk melihat status blokir dan sumbernya.</p></div><div class="lite-actions"><span id="rtbhInspectBadge" class="form-status">—</span></div></header>
+            <div class="table-scroll"><table class="metrics-table lite-table"><thead><tr><th>Prefix</th><th>Label</th><th>Sumber</th><th>Dibuat</th></tr></thead><tbody id="rtbhInspectRows"><tr><td colspan="4">Belum ada data.</td></tr></tbody></table></div>
+            <footer><span id="rtbhInspectNote">—</span></footer>
           </article>
         </section>
 
