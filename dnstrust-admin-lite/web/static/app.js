@@ -281,7 +281,7 @@
     const badge=document.getElementById('liveStatus'), sidebar=document.querySelector('.sidebar-foot');
     const healthy=!!sample && sample.unbound_up && Date.now()/1000-sample.at<180;
     badge.className=`health-badge ${healthy?'ok':'danger'}`; badge.querySelector('span').textContent=healthy?'Operational':'Needs attention';
-    sidebar?.classList.toggle('online',healthy); setText('sidebarStatus',healthy?'Resolver operational':'Resolver attention');
+    sidebar?.classList.toggle('online',healthy); setText('sidebarStatus',healthy?'Resolver + RTBH operational':'Resolver + RTBH attention');
     if (!sample) return;
     setText('statsAt',new Date(sample.at*1000).toLocaleString('id-ID')); setText('statsHealth',sample.unbound_up?'Operational':'Offline');
     setText('statsUpdateAge',age(sample.update_age)); setText('statsVersion',`v${data.version||'—'}`); renderStats(sample); renderSyncSchedule(sample); updateOverview();
