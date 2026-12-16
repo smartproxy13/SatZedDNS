@@ -336,11 +336,20 @@ func (s *Server) applyNetwork() error {
 	return nil
 }
 
+// ipv6Stanza menyimpan blok `iface <name> inet6` (mode auto/static).
+type ipv6Stanza struct {
+	method  string
+	address string
+	gateway string
+}
+
 // interfacesConfig adalah hasil parsing berkas interfaces.
 type interfacesConfig struct {
-	// address menyimpan alamat per interface (CIDR) untuk perbandingan.
+	// address menyimpan alamat IPv4 per interface (CIDR) untuk perbandingan.
 	address map[string]string
-	// gateway menandai interface yang punya default gateway.
+	// ipv6 menyimpan blok inet6 per interface (auto/static + address/gateway).
+	ipv6 map[string]ipv6Stanza
+	// gateway menandai interface yang punya default gateway IPv4.
 	gateway map[string]string
 	order   []string
 }
@@ -356,11 +365,17 @@ var (
 // dikenal, stanza iface lengkap, alamat CIDR valid, dan opsi hanya berada di
 // dalam stanza. Kesalahan dikembalikan dengan nomor baris agar mudah diperbaiki.
 func validateInterfaces(content string) (interfacesConfig, error) {
-	cfg := interfacesConfig{address: map[string]string{}, gateway: map[string]string{}}
+	cfg := interfacesConfig{
+		address: map[string]string{},
+		ipv6:    map[string]ipv6Stanza{},
+		gateway: map[string]string{},
+	}
 	lines := strings.Split(content, "\n")
 	stanza := ""
 	method := ""
+	family := ""
 	sawAddress := false
+	seen := map[string]bool{}
 	finish := func() error {
 		if stanza == "" {
 			return nil
@@ -382,7 +397,7 @@ func validateInterfaces(content string) (interfacesConfig, error) {
 			if err := finish(); err != nil {
 				return cfg, err
 			}
-			stanza, method, sawAddress = "", "", false
+			stanza, method, family, sawAddress = "", "", "", false
 			if !topKeywordRE.MatchString(trimmed) {
 				return cfg, fmt.Errorf("baris %d: keyword tidak dikenal: %q", lineNo, firstField(trimmed))
 			}
@@ -391,12 +406,22 @@ func validateInterfaces(content string) (interfacesConfig, error) {
 				if match == nil {
 					return cfg, fmt.Errorf("baris %d: format iface harus 'iface <nama> inet|inet6 static|dhcp|manual|loopback'", lineNo)
 				}
-				stanza, method = match[1], match[3]
-				if _, dup := cfg.address[stanza]; dup {
-					return cfg, fmt.Errorf("baris %d: iface %s didefinisikan dua kali", lineNo, stanza)
+				stanza, method, family = match[1], match[3], match[2]
+				// Satu interface boleh punya dua stanza (inet dan inet6) — pola
+				// ifupdown standar. Duplikat hanya bila keluarga yang sama diulang.
+				key := stanza + "/" + family
+				if seen[key] {
+					return cfg, fmt.Errorf("baris %d: iface %s %s didefinisikan dua kali", lineNo, stanza, family)
 				}
-				cfg.address[stanza] = ""
-				cfg.order = append(cfg.order, stanza)
+				seen[key] = true
+				if family == "inet6" {
+					cfg.ipv6[stanza] = ipv6Stanza{method: method}
+				} else {
+					cfg.address[stanza] = ""
+				}
+				if !containsString(cfg.order, stanza) {
+					cfg.order = append(cfg.order, stanza)
+				}
 			}
 			continue
 		}
@@ -414,16 +439,36 @@ func validateInterfaces(content string) (interfacesConfig, error) {
 			if len(values) != 1 {
 				return cfg, fmt.Errorf("baris %d: address butuh satu nilai", lineNo)
 			}
-			if _, _, err := net.ParseCIDR(values[0]); err != nil {
+			ip, _, err := net.ParseCIDR(values[0])
+			if err != nil {
 				return cfg, fmt.Errorf("baris %d: address %q bukan CIDR valid (contoh 192.0.2.10/24)", lineNo, values[0])
 			}
-			cfg.address[stanza] = values[0]
+			if family == "inet6" && ip.To4() != nil {
+				return cfg, fmt.Errorf("baris %d: address %q bukan IPv6 (blok inet6)", lineNo, values[0])
+			}
+			if family == "inet" && ip.To4() == nil {
+				return cfg, fmt.Errorf("baris %d: address %q bukan IPv4 (blok inet)", lineNo, values[0])
+			}
+			if family == "inet6" {
+				entry := cfg.ipv6[stanza]
+				entry.address = values[0]
+				entry.method = method
+				cfg.ipv6[stanza] = entry
+			} else {
+				cfg.address[stanza] = values[0]
+			}
 			sawAddress = true
 		case "gateway":
 			if len(values) != 1 || net.ParseIP(values[0]) == nil {
 				return cfg, fmt.Errorf("baris %d: gateway %q bukan IP valid", lineNo, strings.Join(values, " "))
 			}
-			cfg.gateway[stanza] = values[0]
+			if family == "inet6" {
+				entry := cfg.ipv6[stanza]
+				entry.gateway = values[0]
+				cfg.ipv6[stanza] = entry
+			} else {
+				cfg.gateway[stanza] = values[0]
+			}
 		case "netmask":
 			if len(values) != 1 || net.ParseIP(values[0]) == nil {
 				return cfg, fmt.Errorf("baris %d: netmask %q bukan IP valid", lineNo, strings.Join(values, " "))

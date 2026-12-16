@@ -210,6 +210,22 @@
           <div class="page-header"><div><span class="overline">Host network</span><h1>Konfigurasi jaringan (ifupdown)</h1><p>Edit <code>/etc/network/interfaces</code>. Isi divalidasi sebelum ditulis, backup dibuat otomatis, dan penerapan langsung bisa memutus sesi SSH/dashboard.</p></div></div>
           <div class="settings-layout wide lite-stack">
             <article class="settings-card">
+              <header><span class="setting-icon">⑥</span><div><h2>IPv6 host</h2><p>Mode <code>auto</code> memakai SLAAC dari RA router; <code>static</code> menulis alamat tetap. Hanya blok <code>inet6</code> yang diubah — IPv4 tidak disentuh.</p></div><span id="networkIpv6Status" class="form-status">—</span></header>
+              <div class="lite-note" id="networkIpv6Runtime">Memuat status IPv6…</div>
+              <form id="networkIpv6Form">
+                <div class="lite-form-grid">
+                  <div class="field"><label for="networkIpv6Iface">Interface</label><select id="networkIpv6Iface"></select></div>
+                  <div class="field"><label for="networkIpv6Mode">Mode</label><select id="networkIpv6Mode"><option value="auto">auto — SLAAC / RA router</option><option value="static">static — alamat tetap</option></select></div>
+                </div>
+                <div class="lite-form-grid">
+                  <div class="field"><label for="networkIpv6Address">Address (CIDR)</label><input id="networkIpv6Address" type="text" placeholder="2001:db8::10/64" spellcheck="false"></div>
+                  <div class="field"><label for="networkIpv6Gateway">Gateway</label><input id="networkIpv6Gateway" type="text" placeholder="fe80::1" spellcheck="false"></div>
+                </div>
+                <label class="lite-check"><input id="networkIpv6Apply" type="checkbox"> Terapkan sekarang (networking direstart; IPv4 ikut terhenti sesaat)</label>
+                <footer><span id="networkIpv6Hint">Perubahan disimpan ke berkas interfaces; backup otomatis.</span><button class="button primary" type="submit">Simpan IPv6</button></footer>
+              </form>
+            </article>
+            <article class="settings-card">
               <header><span class="setting-icon">⛁</span><div><h2>Interface jaringan</h2><p id="networkPath">—</p></div><span id="networkStatus" class="form-status">—</span></header>
               <div class="lite-note" id="networkServices">Memuat status layanan…</div>
               <div class="lite-note" id="networkHostInfo">IP host &amp; sertifikat: memuat…</div>

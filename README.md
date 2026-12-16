@@ -52,6 +52,7 @@ Unbound — pencocokan sufiks O(1) yang jauh lebih ringan daripada RPZ untuk daf
 | Operations | Refresh blacklist, **Flush cache DNS**, Restart Unbound |
 | Activity log | Riwayat aksi dashboard + event systemd + **rate limit** (retensi 24 jam/200 entri) |
 | Security | Ganti password administrator |
+| Network interfaces | Edit ifupdown + kartu **IPv6 host** (auto/SLAAC atau static) |
 
 *Keamanan & ketahanan penulisan konfigurasi*
 

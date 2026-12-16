@@ -300,6 +300,8 @@
       catch (error) { toast(error.message, true); }
     });
     $('networkSave')?.addEventListener('click', () => saveNetwork(false));
+    $('networkIpv6Form')?.addEventListener('submit', saveNetworkIPv6);
+    $('networkIpv6Mode')?.addEventListener('change', syncNetworkIPv6Fields);
     $('networkApply')?.addEventListener('click', () => saveNetwork(true));
     $('networkReload')?.addEventListener('click', () => loadNetwork());
   }
@@ -385,7 +387,67 @@
       renderBackups(info.backups || []);
       note($('networkNotice'), '', false);
       await loadHostInfo();
+      await loadNetworkIPv6();
     } catch (error) { toast(error.message, true); }
+  }
+
+  async function loadNetworkIPv6() {
+    const form = $('networkIpv6Form');
+    if (!form) return;
+    try {
+      const view = await api('/api/network/ipv6');
+      const select = $('networkIpv6Iface');
+      const names = view.interfaces || [];
+      const current = view.iface || names[0] || '';
+      select.innerHTML = names.length
+        ? names.map(name => `<option value="${escapeHTML(name)}"${name === current ? ' selected' : ''}>${escapeHTML(name)}</option>`).join('')
+        : `<option value="${escapeHTML(current)}">${escapeHTML(current || '—')}</option>`;
+      $('networkIpv6Mode').value = view.mode === 'static' ? 'static' : 'auto';
+      $('networkIpv6Address').value = view.address || '';
+      $('networkIpv6Gateway').value = view.gateway || '';
+      syncNetworkIPv6Fields();
+      const rt = view.runtime || {};
+      const addresses = (rt.addresses || []).join(', ') || 'belum ada alamat global';
+      $('networkIpv6Runtime').textContent =
+        `${view.present ? 'stanza inet6 terpasang' : 'belum ada stanza inet6 (RA kernel)'} · ` +
+        `alamat: ${addresses} · default route: ${rt.default_route || '—'} · accept_ra: ${rt.accept_ra || '—'}`;
+      const badge = $('networkIpv6Status');
+      badge.textContent = view.present ? `${view.iface} ${view.mode}` : 'RA kernel';
+      badge.className = `form-status ${view.present ? 'saved' : ''}`;
+      $('networkIpv6Hint').textContent = 'Perubahan disimpan ke berkas interfaces; backup otomatis.';
+    } catch (error) { toast(error.message, true); }
+  }
+
+  function syncNetworkIPv6Fields() {
+    const isStatic = $('networkIpv6Mode')?.value === 'static';
+    ['networkIpv6Address', 'networkIpv6Gateway'].forEach(id => {
+      const field = $(id);
+      if (field) field.disabled = !isStatic;
+    });
+  }
+
+  async function saveNetworkIPv6(event) {
+    event.preventDefault();
+    const iface = $('networkIpv6Iface')?.value || '';
+    const mode = $('networkIpv6Mode')?.value || 'auto';
+    const apply = Boolean($('networkIpv6Apply')?.checked);
+    if (!iface) { toast('Interface belum dipilih.', true); return; }
+    if (apply && !confirm('Terapkan sekarang? Layanan networking direstart dan IPv4 ikut terhenti sesaat.')) return;
+    const button = document.querySelector('#networkIpv6Form button[type="submit"]');
+    if (button?.disabled) return;
+    const label = button?.textContent;
+    if (button) { button.disabled = true; button.textContent = 'Menyimpan…'; }
+    try {
+      const result = await api('/api/network/ipv6', { method: 'POST', body: JSON.stringify({
+        iface, mode,
+        address: ($('networkIpv6Address')?.value || '').trim(),
+        gateway: ($('networkIpv6Gateway')?.value || '').trim(),
+        apply,
+      }) });
+      toast(result.applied ? 'Konfigurasi IPv6 disimpan & diterapkan' : 'Konfigurasi IPv6 disimpan, berlaku setelah reboot/terapkan');
+      await loadNetwork();
+    } catch (error) { toast(error.message, true); }
+    finally { if (button) { button.disabled = false; button.textContent = label; } }
   }
 
   function renderBackups(list) {

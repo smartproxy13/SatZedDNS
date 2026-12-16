@@ -46,7 +46,9 @@ func TestValidateInterfacesRejects(t *testing.T) {
 		"gateway salah":        "iface ens192 inet static\n\taddress 192.0.2.10/24\n\tgateway bukan-ip\n",
 		"dns salah":            "iface ens192 inet static\n\taddress 192.0.2.10/24\n\tdns-nameservers 1.1.1.1 nope\n",
 		"tanpa iface":          "# hanya komentar\n",
-		"duplikat":             "iface ens192 inet static\n\taddress 192.0.2.10/24\niface ens192 inet6 static\n\taddress 2001:db8::1/64\n",
+		"duplikat":             "iface ens192 inet static\n\taddress 192.0.2.10/24\niface ens192 inet static\n\taddress 192.0.2.11/24\n",
+		"inet6 di blok inet":   "iface ens192 inet static\n\taddress 2001:db8::1/64\n",
+		"inet6 static kosong":  "iface ens192 inet6 static\n\tgateway fe80::1\n",
 	}
 	for name, content := range cases {
 		if _, err := validateInterfaces(content); err == nil {
