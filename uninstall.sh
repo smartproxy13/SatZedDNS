@@ -6,7 +6,17 @@ test "$(id -u)" -eq 0 || {
     exit 1
 }
 
-if test "${1:-}" != "--yes"; then
+ASSUME_YES=0
+PURGE_RTBH=0
+for arg in "$@"; do
+    case "$arg" in
+        --yes) ASSUME_YES=1 ;;
+        --purge-rtbh) PURGE_RTBH=1 ;;
+        *) echo "argumen tidak dikenal: $arg" >&2; exit 2 ;;
+    esac
+done
+
+if test "$ASSUME_YES" -ne 1; then
     printf 'Ketik REMOVE DNS TRUST untuk melanjutkan penghapusan: '
     IFS= read -r answer
     test "$answer" = "REMOVE DNS TRUST" || {
@@ -17,6 +27,19 @@ fi
 
 BACKUP=/var/backups/dnstrust-uninstall-$(date -u +%Y%m%dT%H%M%SZ)
 install -d -m 0700 "$BACKUP"
+
+# Data RTBH diselamatkan sebagai dump logis (bukan menyalin direktori cluster
+# PostgreSQL mentah: ukurannya besar dan tidak bisa dipulihkan tanpa versi sama).
+if command -v pg_dump >/dev/null 2>&1; then
+    if su - postgres -c "psql -tAc \"SELECT 1 FROM pg_database WHERE datname='rtbh_db'\"" 2>/dev/null | grep -q 1; then
+        if su - postgres -c "pg_dump -Fc rtbh_db" > "$BACKUP/rtbh_db.dump" 2>/dev/null; then
+            echo "dump rtbh_db -> $BACKUP/rtbh_db.dump"
+        else
+            rm -f "$BACKUP/rtbh_db.dump"
+            echo "PERINGATAN: gagal pg_dump rtbh_db" >&2
+        fi
+    fi
+fi
 for path in \
     /etc/unbound /var/lib/dnstrust /etc/default/unbound-blacklist-update \
     /var/lib/systemd/timers/stamp-unbound-blacklist-update.timer \
@@ -37,7 +60,7 @@ for path in \
     /etc/systemd/system/dnstrust-admin-worker.service \
     /etc/systemd/system/dnstrust-admin-worker.path \
     /etc/default/rtbh-app /opt/rtbh-app /etc/bird \
-    /var/lib/postgresql/17/main/base \
+    /etc/postgresql/17/main/conf.d/rtbh.conf \
     /etc/systemd/system/rtbh-app.service \
     /etc/systemd/system/rtbh-bird.service; do
     if test -e "$path"; then
@@ -110,10 +133,32 @@ rm -rf /etc/systemd/system/unbound-blacklist-update.timer.d
 rm -f /var/lib/systemd/timers/stamp-unbound-blacklist-update.timer
 remove_path /etc/unbound
 
+# --- RTBH NMS (native) -----------------------------------------------------
+# Unit, kode aplikasi, token, konfigurasi BIRD, dan tuning PostgreSQL ikut
+# dibersihkan. Data DB diselamatkan sebagai dump di $BACKUP sebelum ini.
+rm -f /etc/systemd/system/rtbh-app.service /etc/systemd/system/rtbh-bird.service
+remove_path /opt/rtbh-app
+rm -f /etc/default/rtbh-app
+remove_path /etc/bird
+rm -rf /run/bird 2>/dev/null || true
+rm -f /var/log/bird.log /var/log/bird.log.1 2>/dev/null || true
+rm -f /etc/postgresql/17/main/conf.d/rtbh.conf
+if test "$PURGE_RTBH" -eq 1; then
+    su - postgres -c "psql -tAc \"SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname='rtbh_db'\"" >/dev/null 2>&1 || true
+    su - postgres -c "dropdb --if-exists rtbh_db" >/dev/null 2>&1 || true
+    su - postgres -c "psql -tAc \"DROP ROLE IF EXISTS rtbh_user; DROP ROLE IF EXISTS rtbh_ro;\"" >/dev/null 2>&1 || true
+    echo "database & role RTBH dihapus (--purge-rtbh)"
+else
+    echo "database rtbh_db dibiarkan; tambahkan --purge-rtbh untuk menghapusnya"
+fi
+# Kembalikan unit BIRD bawaan paket (installer me-mask-nya agar tidak dobel).
+systemctl unmask bird 2>/dev/null || true
+systemctl restart postgresql 2>/dev/null || true
+
 userdel dnstrust-admin 2>/dev/null || true
 userdel dnstrust 2>/dev/null || true
 systemctl daemon-reload
 systemctl restart systemd-resolved.service 2>/dev/null || true
 systemctl reload ssh.service 2>/dev/null || true
 
-echo "DNS Trust dan dashboard dihapus. Backup konfigurasi: $BACKUP"
+echo "DNS Trust, dashboard, dan RTBH dihapus. Backup (termasuk dump rtbh_db bila ada): $BACKUP"

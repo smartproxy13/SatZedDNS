@@ -7,7 +7,16 @@ test "$(id -u)" -eq 0 || {
 }
 
 SCRIPT_DIR=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
-BUNDLE_DIR=${1:-"$SCRIPT_DIR"}
+WITH_RTBH=1
+BUNDLE_DIR=""
+for arg in "$@"; do
+    case "$arg" in
+        --without-rtbh) WITH_RTBH=0 ;;
+        -*) echo "argumen tidak dikenal: $arg" >&2; exit 2 ;;
+        *) BUNDLE_DIR="$arg" ;;
+    esac
+done
+BUNDLE_DIR=${BUNDLE_DIR:-"$SCRIPT_DIR"}
 ARTIFACT_ROOT=$BUNDLE_DIR/src
 
 artifact_path() {
@@ -96,6 +105,26 @@ mv "$CONFIG_TMP" "$WORK/src/etc/config.json"
 # the generated credentials during installation.
 "$WORK/src/scripts/install-dashboard.sh" "$WORK"
 
+# RTBH NMS (native, tanpa Docker). Sumber kode ikut bundle di ./rtbh-app, jadi
+# instalasi awal tidak butuh path tambahan. Lewati dengan --without-rtbh.
+if test "$WITH_RTBH" -eq 1; then
+    if test -x "$WORK/src/scripts/install-rtbh.sh"; then
+        RTBH_SRC=""
+        for candidate in "$WORK/rtbh-app" "$BUNDLE_DIR/rtbh-app"; do
+            if test -f "$candidate/app.py"; then RTBH_SRC=$candidate; break; fi
+        done
+        if test -n "$RTBH_SRC"; then
+            echo
+            echo "==> Memasang RTBH NMS (PostgreSQL + BIRD + worker API)"
+            bash "$WORK/src/scripts/install-rtbh.sh" --source "$RTBH_SRC"
+        else
+            echo "WARN: sumber rtbh-app tidak ada di bundle — RTBH dilewati (pakai --without-rtbh untuk senyap)" >&2
+        fi
+    else
+        echo "WARN: src/scripts/install-rtbh.sh tidak ada — RTBH dilewati" >&2
+    fi
+fi
+
 echo
 echo "DNS Trust installation completed successfully."
 echo "Dashboard: https://$(hostname -I | awk '{print $1}'):9080/"
@@ -106,3 +135,9 @@ else
 fi
 echo "Session key: generated automatically and stored securely."
 echo "Sertifikat self-signed: /etc/dnstrust-admin/tls/server.crt"
+if test "$WITH_RTBH" -eq 1; then
+    echo "RTBH: halaman RTBH + RTBH inspector + Logs ada di dashboard (rtbh_enabled=true)."
+    echo "      Cek: systemctl is-active rtbh-app rtbh-bird postgresql && birdc show protocols"
+else
+    echo "RTBH: dilewati (--without-rtbh)."
+fi

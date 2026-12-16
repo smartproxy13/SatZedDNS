@@ -536,24 +536,39 @@ penyesuaian alias dan restart Unbound agar listener mengikuti.
 
 ### Deploy & upgrade dari laptop
 
-`deploy.sh` mengirim bundle (`install.sh`, `uninstall.sh`, `src/`) ke server lalu instalasi
-dijalankan di sana:
+**Satu perintah** mengurus semuanya: build dashboard, kirim bundle installer, deploy aplikasi
+RTBH, lalu restart layanan yang berubah. Resolver (`unbound`) **tidak** pernah direstart.
 
 ```sh
 # sekali saja: isi target deploy (berkas ini di-.gitignore, tidak ikut repo)
 printf 'VPS_HOST=203.0.113.10\nVPS_PORT=2244\nVPS_USER=root\nREMOTE_DIR=/opt/dnstrust-release\n' > .deploy.env
 
-./deploy.sh --dry-run     # lihat file yang akan dikirim
-./deploy.sh               # kirim bundle (bangun binary linux/amd64 dulu kalau ada Go)
-./deploy.sh --delete      # sinkron penuh, hapus file stale di remote
+./deploy.sh --dry-run       # lihat file yang akan dikirim
+./deploy.sh                 # bundle + rtbh-app + restart dashboard & rtbh-app
+./deploy.sh --bundle-only   # hanya kirim bundle installer (tanpa menyentuh layanan)
+./deploy.sh --no-rtbh       # lewati deploy rtbh-app
+./deploy.sh --no-dashboard  # lewati install binary + restart dashboard
+./deploy.sh --delete        # sinkron penuh, hapus file stale di bundle
 ```
 
-Setelah bundle terkirim, di server:
+Yang dilakukan `deploy.sh`:
+
+1. build `dnstrust-admin-lite` (linux/amd64) dari folder `dnstrust-admin-lite/`;
+2. `py_compile` modul RTBH supaya kode yang tidak valid tidak terkirim;
+3. rsync bundle (`install.sh`, `uninstall.sh`, `src/`, `rtbh-app/`) ke `REMOTE_DIR`;
+4. rsync `rtbh-app/` ke `RTBH_DIR` (default `/opt/rtbh-app`), `pip install`, restart `rtbh-app`
+   dan cek `/api/v1/health` — dilewati otomatis kalau host belum punya RTBH;
+5. pasang binary dashboard, bump `version` di `/etc/dnstrust-admin/config.json` (cache-bust aset),
+   restart `dnstrust-admin-lite`, cek halaman login.
+
+Pemasangan awal (di server, sekali per host):
 
 ```sh
-cd /opt/dnstrust-release && ./install.sh                  # instalasi/upgrade DNS + dashboard
-# atau hanya dashboard:
+cd /opt/dnstrust-release && ./install.sh                  # DNS + dashboard (+ RTBH bila sumbernya ada)
+# hanya dashboard:
 sh src/scripts/install-dashboard.sh /opt/dnstrust-release
+# RTBH saja (idempotent, tidak menyentuh unbound):
+bash src/scripts/install-rtbh.sh --source /opt/dnstrust-release/rtbh-app
 ```
 
 - Installer mem-**backup** berkas runtime ke `/var/backups/dnstrust-install-*` dan
@@ -565,8 +580,8 @@ sh src/scripts/install-dashboard.sh /opt/dnstrust-release
 ## RTBH NMS (blackhole prefix via BGP)
 
 RTBH berjalan **native** di host yang sama dengan resolver (tanpa Docker) dan tampil sebagai
-halaman sendiri di dashboard (`#rtbh-overview` … `#rtbh-settings`). Resolver tetap di port 53;
-RTBH hanya memakai PostgreSQL (5432), BGP (179), dan API internal (5000).
+halaman sendiri di dashboard: grup **RTBH** (`#rtbh-overview`, `#rtbh-blacklist`, `#rtbh-feeds`,
+`#rtbh-whitelist`, `#rtbh-peers`) plus **RTBH inspector** dan **Logs** di grup Operate.
 
 ```sh
 # sekali saja di server (idempotent; tidak menyentuh unbound)
@@ -584,7 +599,8 @@ cd /opt/dnstrust-release && bash src/scripts/install-rtbh.sh --source /opt/rtbh-
   (`X-RTBH-Token`), jadi containment whitelist, relasi feed, dan `sync_bird()` hanya punya
   satu implementasi. Aktifkan dengan `"rtbh_enabled": true` di `/etc/dnstrust-admin/config.json`
   (token dibaca dari `rtbh_token_file`, default `/etc/default/rtbh-app`).
-- Deploy kode RTBH terpisah dari bundle DNS: `cd rtbh-app && ./deploy.sh`.
+- Deploy kode RTBH memakai **`./deploy.sh` yang sama** di root repo (tidak ada lagi
+  `rtbh-app/deploy.sh`): bundle dan aplikasi RTBH dikirim dalam satu perintah.
 - Sesi BGP hanya terbentuk setelah router mengizinkan neighbor host ini (`multihop=yes`, AS 152841).
   Selama itu `birdc show protocols` menampilkan `Active` dan tidak ada prefix yang diumumkan.
 - RTBH di host ini adalah **speaker kedua**: server lama tidak dihentikan dan tidak diubah, jadi
