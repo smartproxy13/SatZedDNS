@@ -599,8 +599,9 @@ cd /opt/dnstrust-release && bash src/scripts/install-rtbh.sh --source /opt/rtbh-
   (`X-RTBH-Token`), jadi containment whitelist, relasi feed, dan `sync_bird()` hanya punya
   satu implementasi. Aktifkan dengan `"rtbh_enabled": true` di `/etc/dnstrust-admin/config.json`
   (token dibaca dari `rtbh_token_file`, default `/etc/default/rtbh-app`).
-- Deploy kode RTBH memakai **`./deploy.sh` yang sama** di root repo (tidak ada lagi
-  `rtbh-app/deploy.sh`): bundle dan aplikasi RTBH dikirim dalam satu perintah.
+- Deploy kode RTBH memakai **`./deploy.sh`** di root repo (dulu ada `rtbh-app/deploy.sh`):
+  bundle dan aplikasi RTBH dikirim dalam satu perintah. `rtbh-app/` sekarang bagian dari repo
+  ini (bukan repo terpisah), jadi satu commit mencakup resolver dan RTBH.
 - Sesi BGP hanya terbentuk setelah router mengizinkan neighbor host ini (`multihop=yes`, AS 152841).
   Selama itu `birdc show protocols` menampilkan `Active` dan tidak ada prefix yang diumumkan.
 - RTBH di host ini adalah **speaker kedua**: server lama tidak dihentikan dan tidak diubah, jadi
