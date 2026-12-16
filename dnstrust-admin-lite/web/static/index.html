@@ -295,7 +295,7 @@
             <article class="settings-card">
               <header><span class="setting-icon">＋</span><div><h2>Tambah prefix manual</h2><p>Satu prefix per baris, <strong>hanya host</strong>: <code>/32</code> untuk IPv4 dan <code>/128</code> untuk IPv6 (agregat ditolak). Whitelist tetap menang: prefix terlindungi otomatis ditolak.</p></div></header>
               <form id="rtbhBlForm">
-                <div class="field"><label for="rtbhBlPrefixes">Prefix</label><textarea id="rtbhBlPrefixes" rows="5" spellcheck="false" placeholder="203.0.113.10&#10;198.51.100.0/24"></textarea></div>
+                <div class="field"><label for="rtbhBlPrefixes">Prefix</label><textarea id="rtbhBlPrefixes" rows="5" spellcheck="false" placeholder="203.0.113.10&#10;198.51.100.24"></textarea><p><strong>Hanya IP host</strong>: <code>/32</code> untuk IPv4 dan <code>/128</code> untuk IPv6. Prefix agregat (mis. <code>/24</code>) ditolak.</p></div>
                 <div class="lite-form-grid">
                   <div class="field"><label for="rtbhBlReason">Label</label><input id="rtbhBlReason" type="text" maxlength="120" placeholder="Manual"></div>
                   <div class="field field-action"><button class="button primary" type="submit">Tambah &amp; blokir</button></div>
@@ -319,16 +319,15 @@
           <div class="page-header"><div><span class="overline">Sumber blokir</span><h1>RTBH feeds</h1><p>Feed prefix yang ditarik crawler. Interval per feed dalam menit; kosong = ikut jadwal global.</p></div><span id="rtbhFeedSyncState" class="form-status">—</span></div>
           <div class="settings-layout wide lite-stack">
             <article class="settings-card">
-              <header><span class="setting-icon">＋</span><div><h2>Tambah / ubah feed</h2><p>Klik <em>Ubah</em> pada tabel untuk memuat isi feed ke form ini. Interval 0 = manual saja, kosong = ikut jadwal global.</p></div><div class="lite-actions"><button id="rtbhFeedReset" class="button subtle" type="button">Reset</button><button class="button primary" type="submit" form="rtbhFeedForm">Simpan feed</button></div></header>
+              <header><span class="setting-icon">＋</span><div><h2>Tambah / ubah feed</h2><p>Klik <em>Ubah</em> pada tabel untuk memuat isi feed ke form ini. Interval 0 = manual saja, kosong = ikut jadwal global. Hanya IP host (<code>/32</code> IPv4, <code>/128</code> IPv6) yang dipakai; baris agregat diabaikan.</p></div><div class="lite-actions"><button id="rtbhFeedReset" class="button subtle" type="button">Reset</button><button class="button primary" type="submit" form="rtbhFeedForm">Simpan feed</button></div></header>
               <form id="rtbhFeedForm">
                 <input id="rtbhFeedId" type="hidden">
                 <div class="lite-form-grid">
                   <div class="field"><label for="rtbhFeedName">Nama</label><input id="rtbhFeedName" type="text" maxlength="100" required></div>
                   <div class="field"><label for="rtbhFeedVersion">Versi</label><select id="rtbhFeedVersion"><option value="ipv4">ipv4</option><option value="ipv6">ipv6</option></select></div>
                 </div>
-                <div class="field"><label for="rtbhFeedURL">URL feed</label><input id="rtbhFeedURL" type="url" required placeholder="https://example.com/blocklist.txt"></div>
+                <div class="field"><label for="rtbhFeedURL">URL feed</label><input id="rtbhFeedURL" type="url" required placeholder="https://example.com/blocklist.txt"><p><strong>Hanya entri <code>/32</code> (IPv4) atau <code>/128</code> (IPv6)</strong> yang disimpan; agregat seperti <code>10.0.0.0/8</code> dilewati saat crawler berjalan.</p></div>
                 <div class="lite-form-grid">
-                  <div class="field"><label for="rtbhFeedMinLen">Minimum prefix length</label><input id="rtbhFeedMinLen" type="number" min="0" max="128" placeholder="host-only"></div>
                   <div class="field"><label for="rtbhFeedInterval">Interval (menit)</label><input id="rtbhFeedInterval" type="number" min="0" max="10080" placeholder="ikut global"></div>
                 </div>
                 <label class="lite-check"><input id="rtbhFeedEnabled" type="checkbox" checked> Feed aktif</label>

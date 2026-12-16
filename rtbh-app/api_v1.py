@@ -464,8 +464,10 @@ def feed_save():
     if version not in ("ipv4", "ipv6"):
         return _bad("version harus ipv4 atau ipv6")
 
-    raw_min = str(data.get("min_prefixlen") or "").strip()
-    min_prefixlen = int(raw_min) if raw_min.isdigit() else None
+    # URL feed juga DIKUNCI host-only: hanya /32 (IPv4) dan /128 (IPv6) yang masuk.
+    # Parameter `min_prefixlen` dari klien diabaikan (kolom tetap ada untuk data lama,
+    # selalu ditulis NULL supaya crawler memakai aturan host-only).
+    min_prefixlen = None
     interval = _parse_interval(str(data.get("sync_interval", "")))
     enabled = str(data.get("enabled", "1")).lower() not in ("0", "false", "no", "off", "")
 

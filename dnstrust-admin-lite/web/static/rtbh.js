@@ -286,7 +286,6 @@
     $('rtbhFeedName').value = feed.name || '';
     $('rtbhFeedVersion').value = feed.version || 'ipv4';
     $('rtbhFeedURL').value = feed.url || '';
-    $('rtbhFeedMinLen').value = feed.min_prefixlen == null ? '' : feed.min_prefixlen;
     $('rtbhFeedInterval').value = feed.sync_interval == null ? '' : feed.sync_interval;
     $('rtbhFeedEnabled').checked = !!feed.enabled;
     $('rtbhFeedName').focus();
@@ -621,7 +620,6 @@
           name: $('rtbhFeedName').value.trim(),
           url: $('rtbhFeedURL').value.trim(),
           version: $('rtbhFeedVersion').value,
-          min_prefixlen: $('rtbhFeedMinLen').value || null,
           sync_interval: $('rtbhFeedInterval').value,
           enabled: $('rtbhFeedEnabled').checked ? '1' : '0'
         };
