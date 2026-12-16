@@ -1,0 +1,20 @@
+.env
+__pycache__/
+*.pyc
+*.orig
+*.log
+run-bird/
+static/uploads/
+.hermes/
+.deploy_hash
+migrasi_db.sql*
+.DS_Store
+.venv/
+venv/
+Bootstrap-Admin-Template/
+
+# Target deploy lokal (kompatibilitas deploy.sh root) + dump/backup
+.deploy.env
+*.dump
+*.bak
+snapshots/

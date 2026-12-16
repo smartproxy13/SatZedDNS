@@ -14,9 +14,6 @@ test/docker/*.log
 # Target deploy lokal (host/port VPS) — jangan pernah di-commit
 .deploy.env
 
-# repo RTBH terpisah (punya .git sendiri)
-rtbh-app/
-
 # Python (skrip uji lokal di luar rtbh-app; rtbh-app punya .gitignore sendiri)
 __pycache__/
 *.pyc
