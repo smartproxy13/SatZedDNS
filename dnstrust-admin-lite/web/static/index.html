@@ -361,7 +361,15 @@
           <div class="page-header"><div><span class="overline">BGP</span><h1>RTBH peers</h1><p>Sesi BIRD ke router. Filter dan community menentukan apa yang diumumkan.</p></div><span id="rtbhPeerLocalAs" class="form-status">—</span></div>
           <div class="settings-layout wide lite-stack">
             <article class="settings-card">
-              <header><span class="setting-icon">⇄</span><div><h2>Tambah / ubah peer</h2><p>Kosongkan filter = tolak semua (default aman). <code>all</code> = semua prefix. Validasi dilakukan server; policy tidak valid ditolak.</p></div><div class="lite-actions"><button id="rtbhPeerReset" class="button subtle" type="button">Reset</button><button class="button primary" type="submit" form="rtbhPeerForm">Simpan peer</button></div></header>
+              <header><span class="setting-icon">◉</span><div><h2>Status sesi</h2><p>Diambil dari <code>birdc show protocols</code>. Mengubah local AS menulis ulang peers.conf.</p></div><div class="lite-actions"><span id="rtbhPeerCount" class="form-status">—</span></div></header>
+              <div class="table-scroll"><table class="metrics-table lite-table"><thead><tr><th>Nama</th><th>Neighbor</th><th title="Remote AS">AS</th><th title="Multihop TTL">Hop</th><th>Source</th><th>Filter in</th><th>Tipe</th><th>State</th><th title="Uptime sesi">Up</th><th title="Rute masuk / keluar">In/Out</th><th>Aksi</th></tr></thead><tbody id="rtbhPeerRows"><tr><td colspan="11">Memuat…</td></tr></tbody></table></div>
+              <form id="rtbhLocalAsForm">
+                <div class="field"><label for="rtbhLocalAs">Local AS (BIRD)</label><p>Dipakai semua peer; disimpan di setting <code>bgp_local_as</code>.</p><input id="rtbhLocalAs" type="number" min="1"></div>
+                <footer><span>Mengubah local AS menulis ulang peers.conf.</span><button class="button primary" type="submit">Simpan local AS</button></footer>
+              </form>
+            </article>
+            <article class="settings-card">
+              <header><span class="setting-icon">⇄</span><div><h2>Tambah / ubah peer</h2><p>Kosongkan filter = tolak semua (default aman). <code>all</code> = semua prefix. Validasi dilakukan server; policy tidak valid ditolak.</p></div></header>
               <form id="rtbhPeerForm">
                 <input id="rtbhPeerId" type="hidden">
                 <div class="lite-form-grid">
@@ -379,15 +387,7 @@
                 </div>
                 <div class="field"><label for="rtbhPeerComm">Communities</label><input id="rtbhPeerComm" type="text" placeholder="kosong = 65535:666 / none / 65535:666 65001:100"><p><strong>Kosong = default <code>65535:666</code></strong> (RFC 7999 BLACKHOLE — standar RTBH). <strong><code>none</code></strong> = tanpa community sama sekali. Boleh lebih dari satu, dipisah spasi atau koma, format <code>AS:VAL</code>. Community ini ditempel saat export, jadi router tahu route itu harus di-blackhole.</p></div>
                 <label class="lite-check"><input id="rtbhPeerEnabledHint" type="checkbox" disabled checked> Peer langsung ditulis ke konfigurasi BIRD</label>
-                <footer><span>Validasi dilakukan server; policy tidak valid ditolak.</span></footer>
-              </form>
-            </article>
-            <article class="settings-card">
-              <header><span class="setting-icon">◉</span><div><h2>Status sesi</h2><p>Diambil dari <code>birdc show protocols</code>. Mengubah local AS menulis ulang peers.conf.</p></div><div class="lite-actions"><span id="rtbhPeerCount" class="form-status">—</span><button class="button primary" type="submit" form="rtbhLocalAsForm">Simpan local AS</button></div></header>
-              <div class="table-scroll"><table class="metrics-table lite-table"><thead><tr><th>Nama</th><th>Neighbor</th><th>Remote AS</th><th title="Multihop TTL">Hop</th><th>Source</th><th>Filter in</th><th>Tipe</th><th>State</th><th>Uptime</th><th title="Rute masuk / keluar">In/Out</th><th>Aksi</th></tr></thead><tbody id="rtbhPeerRows"><tr><td colspan="11">Memuat…</td></tr></tbody></table></div>
-              <form id="rtbhLocalAsForm">
-                <div class="field"><label for="rtbhLocalAs">Local AS (BIRD)</label><p>Dipakai semua peer; disimpan di setting <code>bgp_local_as</code>.</p><input id="rtbhLocalAs" type="number" min="1"></div>
-                <footer><span>Mengubah local AS menulis ulang peers.conf.</span></footer>
+                <footer><span>Validasi dilakukan server; policy tidak valid ditolak.</span><div class="form-actions"><button id="rtbhPeerReset" class="button subtle" type="button">Reset</button><button class="button primary" type="submit">Simpan peer</button></div></footer>
               </form>
             </article>
           </div>

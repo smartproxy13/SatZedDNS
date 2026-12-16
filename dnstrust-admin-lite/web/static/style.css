@@ -235,17 +235,25 @@ input:focus,select:focus,textarea:focus{border-color:var(--accent);box-shadow:0 
 /* Status ringkas di kartu operasi (Unbound / BIRD) */
 .operation-status{margin:10px 0 0!important;font-size:11px;line-height:1.45;color:var(--muted);display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 
-/* Tabel RTBH peers padat 11 kolom: izinkan teks membungkus di kolom konfigurasi
-   (Source, Filter in) supaya tidak perlu scroll horizontal di layar 1500px. */
+/* Halaman RTBH peers memakai lebar penuh konten (bukan 980px) supaya tabel
+   11 kolom tidak perlu scroll horizontal. */
+[data-page="rtbh-peers"] .settings-layout{max-width:none}
 [data-page="rtbh-peers"] .lite-table th,
 [data-page="rtbh-peers"] .lite-table td{white-space:normal}
 [data-page="rtbh-peers"] .lite-table td:nth-child(5),
-[data-page="rtbh-peers"] .lite-table th:nth-child(5){max-width:120px}
+[data-page="rtbh-peers"] .lite-table th:nth-child(5){max-width:150px}
 [data-page="rtbh-peers"] .lite-table td:nth-child(6),
-[data-page="rtbh-peers"] .lite-table th:nth-child(6){max-width:110px}
-[data-page="rtbh-peers"] .lite-table td:nth-child(2){max-width:130px;word-break:break-all}
-[data-page="rtbh-peers"] .lite-table td:last-child{max-width:180px}
-[data-page="rtbh-peers"] .lite-table td:last-child .lite-actions{flex-wrap:wrap}
-/* 11 kolom: rapatkan padding horizontal agar seluruh kolom (termasuk Aksi) muat. */
-[data-page="rtbh-peers"] .lite-table td,
-[data-page="rtbh-peers"] .lite-table th{padding-left:9px;padding-right:9px}
+[data-page="rtbh-peers"] .lite-table th:nth-child(6){max-width:150px}
+[data-page="rtbh-peers"] .lite-table td:nth-child(2){word-break:break-all}
+/* Tombol aksi peers dipadatkan supaya tabel muat di layar 1280 tanpa scroll. */
+[data-page="rtbh-peers"] .lite-table td:last-child{max-width:150px}
+[data-page="rtbh-peers"] .lite-table td:last-child .lite-actions{flex-wrap:wrap;gap:6px}
+[data-page="rtbh-peers"] .lite-table td:last-child .button{padding:4px 9px;font-size:11px}
+[data-page="rtbh-peers"] .lite-table td:nth-child(1){max-width:100px}
+/* Layar sempit (<=1300px): sembunyikan kolom Tipe (informasi iBGP/eBGP sudah ada di
+   badge ringkasan kartu) supaya tabel pas tanpa scroll horizontal. */
+@media(max-width:1300px){
+  [data-page="rtbh-peers"] .lite-table th:nth-child(7),
+  [data-page="rtbh-peers"] .lite-table td:nth-child(7){display:none}
+}
+

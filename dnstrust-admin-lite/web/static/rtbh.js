@@ -344,7 +344,9 @@
     if ($('rtbhLocalAs') && !$('rtbhLocalAs').value) $('rtbhLocalAs').value = data.local_as || '';
 
     const rows = items.map((peer) => {
-      const badge = statusCell(peerKind(peer.state), peer.state || '—');
+      // Label state diringkas (tabel sudah punya tooltip) supaya kolom tidak melebar.
+      const stateShort = /estab/i.test(peer.state || '') ? 'Up' : (peer.state || '—');
+      const badge = `<span title="${esc(peer.state || '')}">${statusCell(peerKind(peer.state), stateShort)}</span>`;
       const clipText = (value, len) => (value.length > len ? `${value.slice(0, len - 1)}…` : value);
       const multihop = peer.multihop ? String(peer.multihop) : 'direct';
       const source = peer.source_address || 'auto';
