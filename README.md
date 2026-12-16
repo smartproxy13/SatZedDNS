@@ -602,6 +602,13 @@ cd /opt/dnstrust-release && bash src/scripts/install-rtbh.sh --source /opt/rtbh-
 - Deploy kode RTBH memakai **`./deploy.sh`** di root repo (dulu ada `rtbh-app/deploy.sh`):
   bundle dan aplikasi RTBH dikirim dalam satu perintah. `rtbh-app/` sekarang bagian dari repo
   ini (bukan repo terpisah), jadi satu commit mencakup resolver dan RTBH.
+- **Snapshot statistik** untuk grafik *Mitigation trends*: job `stats_snapshot_job` menyimpan
+  jumlah prefix aktif tiap `RTBH_STATS_SNAPSHOT_INTERVAL` detik (default 900 = 15 menit) dengan
+  retensi `RTBH_STATS_RETENTION_DAYS` (default 120 hari). Endpoint `/api/v1/stats?days=N`
+  memilih resolusi otomatis: 1 hari → 15 menit, ≤7 hari → 1 jam, lebih lama → 6 jam.
+- Unit lama (`dnstrust-admin.service`, `dnstrust-admin-collect.*`, `dnstrust-admin-worker.*`)
+  sudah dihapus, bukan hanya didisable: dashboard lite punya sampler metrik sendiri
+  (`/var/lib/dnstrust-admin-lite/metrics.json`) sehingga collector 1 menit tidak diperlukan.
 - **Ingest peer digabung menjadi satu sumber** (`RTBH_PEER_INGEST_MERGE=1`, nama
   `RTBH_PEER_INGEST_SOURCE=RTBH_PDN`): prefix dari semua peer `filter-in=all` digabung jadi
   satu sumber di DB, sehingga label di UI `Feed: RTBH_PDN` (bukan per peer). Kalau salah satu

@@ -1102,14 +1102,21 @@ def stats_list():
     try:
         cur.execute("SELECT count(*) FROM blackholes")
         current = cur.fetchone()[0]
+        # Resolusi grafik mengikuti rentang: 1 hari -> 15 menit, 7 hari -> 1 jam,
+        # lebih lama -> 6 jam. Snapshot sendiri dibuat tiap 15 menit.
+        span = 900 if days <= 1 else (3600 if days <= 7 else 21600)
+        # date_bin menjaga zona waktu kolom TIMESTAMP apa adanya. to_timestamp()
+        # sempat menggeser bucket +7 jam (epoch dianggap UTC).
         cur.execute(
             """
-            SELECT date_trunc('hour', captured_at) AS bucket, max(total) AS total
+            SELECT date_bin(make_interval(secs => %s), captured_at,
+                            TIMESTAMP '2000-01-01 00:00:00') AS bucket,
+                   max(total) AS total
               FROM stats_history
              WHERE captured_at > now() - (%s || ' days')::interval
              GROUP BY 1 ORDER BY 1
             """,
-            (str(days),),
+            (span, str(days)),
         )
         series = [{"t": r["bucket"].isoformat(timespec="minutes"), "total": r["total"]} for r in cur.fetchall()]
         cur.execute("SELECT count(*) FROM feed_urls WHERE enabled")

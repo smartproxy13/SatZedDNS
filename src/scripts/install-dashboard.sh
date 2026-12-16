@@ -107,10 +107,15 @@ if timer_unit=$(artifact_path unbound-blacklist-update.timer); then
     rm -f /var/lib/systemd/timers/stamp-unbound-blacklist-update.timer
 fi
 
-# Dashboard lama tidak lagi dipakai (binary dibiarkan untuk rollback manual).
-systemctl disable --now dnstrust-admin.service 2>/dev/null || true
-systemctl disable --now dnstrust-admin-collect.timer dnstrust-admin-collect.service 2>/dev/null || true
-systemctl disable --now dnstrust-admin-worker.path dnstrust-admin-worker.service 2>/dev/null || true
+# Unit dashboard lama (service penuh, collector 1 menit, worker path) sudah tidak
+# dipakai — lite punya sampler metrik sendiri. Dibersihkan supaya tidak ada unit
+# mati yang tertinggal di host.
+for stale in dnstrust-admin.service dnstrust-admin-collect.timer \
+             dnstrust-admin-collect.service dnstrust-admin-worker.path \
+             dnstrust-admin-worker.service; do
+    systemctl disable --now "$stale" 2>/dev/null || true
+    rm -f "/etc/systemd/system/$stale"
+done
 
 systemctl daemon-reload
 systemctl enable dnstrust-admin-lite.service

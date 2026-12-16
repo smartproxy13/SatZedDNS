@@ -255,11 +255,37 @@ def _remove_feed_blocks(cur, name):
 # ==========================================
 import time  # noqa: E402
 
+# Snapshot statistik (grafik Mitigation trends): per jam, retensi 120 hari.
+STATS_INTERVAL = max(60, int(os.environ.get("RTBH_STATS_SNAPSHOT_INTERVAL", "900")))
+STATS_RETENTION_DAYS = max(1, int(os.environ.get("RTBH_STATS_RETENTION_DAYS", "120")))
+
 os.environ["TZ"] = "Asia/Jakarta"
 try:
     time.tzset()
 except Exception:
     pass
+
+
+def prune_stats_history(days=None):
+    """Buang snapshot lebih tua dari retensi supaya tabel tidak tumbuh tanpa batas."""
+    days = STATS_RETENTION_DAYS if days is None else max(1, int(days))
+    try:
+        conn = get_db()
+        cur = conn.cursor()
+        cur.execute(
+            "DELETE FROM stats_history WHERE captured_at < now() - (%s || ' days')::interval",
+            (str(days),),
+        )
+        removed = cur.rowcount
+        conn.commit()
+        cur.close()
+        conn.close()
+        if removed:
+            print(f"[stats] {removed} snapshot lama dihapus (retensi {days} hari)")
+        return removed
+    except Exception as e:
+        print(f"[stats] gagal pruning: {e}")
+        return 0
 
 
 def record_stats_snapshot():
@@ -351,6 +377,22 @@ if not DISABLE_SCHEDULER:
             misfire_grace_time=300,
         )
         print("[scheduler] job ingest peer accept-all aktif")
+
+    def _stats_job():
+        record_stats_snapshot()
+        prune_stats_history()
+
+    scheduler.add_job(
+        func=_stats_job,
+        trigger="interval",
+        seconds=STATS_INTERVAL,
+        next_run_time=datetime.now() + timedelta(seconds=45),
+        id="stats_snapshot_job",
+        coalesce=True,
+        max_instances=1,
+        misfire_grace_time=600,
+    )
+    print(f"[scheduler] snapshot statistik tiap {STATS_INTERVAL} detik (retensi {STATS_RETENTION_DAYS} hari)")
     scheduler.start()
 else:
     print("[scheduler] dinonaktifkan (RTBH_DISABLE_SCHEDULER=1)")
