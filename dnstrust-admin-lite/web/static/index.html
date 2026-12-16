@@ -384,7 +384,7 @@
             </article>
             <article class="settings-card">
               <header><span class="setting-icon">◉</span><div><h2>Status sesi</h2><p>Diambil dari <code>birdc show protocols</code>. Mengubah local AS menulis ulang peers.conf.</p></div><div class="lite-actions"><span id="rtbhPeerCount" class="form-status">—</span><button class="button primary" type="submit" form="rtbhLocalAsForm">Simpan local AS</button></div></header>
-              <div class="table-scroll"><table class="metrics-table lite-table"><thead><tr><th>Nama</th><th>Neighbor</th><th>Remote AS</th><th>Tipe</th><th>State</th><th>Uptime</th><th>Import</th><th>Export</th><th>Aksi</th></tr></thead><tbody id="rtbhPeerRows"><tr><td colspan="9">Memuat…</td></tr></tbody></table></div>
+              <div class="table-scroll"><table class="metrics-table lite-table"><thead><tr><th>Nama</th><th>Neighbor</th><th>Remote AS</th><th title="Multihop TTL">Hop</th><th>Source</th><th>Filter in</th><th>Tipe</th><th>State</th><th>Uptime</th><th title="Rute masuk / keluar">In/Out</th><th>Aksi</th></tr></thead><tbody id="rtbhPeerRows"><tr><td colspan="11">Memuat…</td></tr></tbody></table></div>
               <form id="rtbhLocalAsForm">
                 <div class="field"><label for="rtbhLocalAs">Local AS (BIRD)</label><p>Dipakai semua peer; disimpan di setting <code>bgp_local_as</code>.</p><input id="rtbhLocalAs" type="number" min="1"></div>
                 <footer><span>Mengubah local AS menulis ulang peers.conf.</span></footer>

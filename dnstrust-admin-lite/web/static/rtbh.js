@@ -50,6 +50,14 @@
   const esc = (value) => String(value == null ? '' : value).replace(/[&<>"']/g, (ch) => (
     { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]
   ));
+  // "01 Jam 27 Menit 25 Dtk" -> "01:27:25" supaya kolom uptime tidak melebar.
+  const shortUptime = (text) => {
+    if (!text) return '—';
+    const part = (re) => { const m = String(text).match(re); return m ? parseInt(m[1], 10) : 0; };
+    const days = part(/(\d+)\s*Hari/i);
+    const pad = (v) => String(v).padStart(2, '0');
+    return `${days ? `${days}d ` : ''}${pad(part(/(\d+)\s*Jam/i))}:${pad(part(/(\d+)\s*Menit/i))}:${pad(part(/(\d+)\s*Dtk/i))}`;
+  };
 
   function toast(message, isError = false) {
     const region = $('toastRegion');
@@ -337,18 +345,25 @@
 
     const rows = items.map((peer) => {
       const badge = statusCell(peerKind(peer.state), peer.state || '—');
+      const clipText = (value, len) => (value.length > len ? `${value.slice(0, len - 1)}…` : value);
+      const multihop = peer.multihop ? String(peer.multihop) : 'direct';
+      const source = peer.source_address || 'auto';
+      const filterIn = (peer.filter_in || '').trim() || 'reject';
       return `<tr>
         <td><strong>${esc(peer.name)}</strong></td><td>${esc(peer.neighbor_ip)}</td><td>${esc(peer.remote_as)}</td>
+        <td>${esc(multihop)}</td>
+        <td title="${esc(source)}">${esc(clipText(source, 18))}</td>
+        <td title="${esc(filterIn)}">${esc(clipText(filterIn, 16))}</td>
         <td>${typeChip(peer.type)}</td>
-        <td>${badge}</td><td>${esc(peer.since || '—')}</td>
-        <td>${num(peer.imported)}</td><td>${num(peer.exported)}</td>
+        <td>${badge}</td><td>${esc(shortUptime(peer.since))}</td>
+        <td title="imported ${num(peer.imported)} · exported ${num(peer.exported)}">${num(peer.imported)} / ${num(peer.exported)}</td>
         <td class="lite-actions">
           <button class="button subtle" type="button" data-rtbh-peer-toggle="${peer.id}" data-rtbh-peer-enabled="${peer.enabled ? '1' : '0'}" data-rtbh-peer-name="${esc(peer.name)}">${peer.enabled ? 'Nonaktifkan' : 'Aktifkan'}</button>
           <button class="button subtle" type="button" data-rtbh-peer-edit="${peer.id}">Ubah</button>
           <button class="button danger" type="button" data-rtbh-peer-del="${peer.id}" data-rtbh-peer-name="${esc(peer.name)}">Hapus</button>
         </td></tr>`;
     });
-    $('rtbhPeerRows').innerHTML = rows.length ? rows.join('') : '<tr><td colspan="9">Belum ada peer.</td></tr>';
+    $('rtbhPeerRows').innerHTML = rows.length ? rows.join('') : '<tr><td colspan="11">Belum ada peer.</td></tr>';
     state.peerCache = items;
   }
 
