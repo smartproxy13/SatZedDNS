@@ -665,39 +665,58 @@ def peer_add():
 
 @bp.post("/peers/policy")
 def peer_policy():
+    """Ubah policy peer secara PARSIAL.
+
+    Hanya field yang benar-benar dikirim yang diubah; field yang tidak ada di body
+    dipertahankan. Dulu endpoint ini menulis kelima kolom sekaligus, sehingga satu
+    request yang hanya mengirim `filter_in` menghapus `multihop` + `source address`
+    dan membuat sesi BGP mati (kejadian 2026-12-16 23:47 pada RTBH_PDN-1).
+    """
     data = _body()
     peer_id = data.get("id")
     if not peer_id:
         return _bad("id wajib")
+    fields = ("filter_in", "filter_out", "communities", "multihop", "source_address")
+    provided = [name for name in fields if name in data]
+    if not provided:
+        return _bad("tidak ada field policy yang dikirim")
+
     conn = get_db()
     cur = conn.cursor()
     try:
-        cur.execute("SELECT id, name, neighbor_ip FROM bgp_peers WHERE id = %s", (peer_id,))
+        cur.execute(
+            "SELECT id, name, neighbor_ip, filter_in, filter_out, communities,"
+            " multihop, source_address FROM bgp_peers WHERE id = %s",
+            (peer_id,),
+        )
         row = cur.fetchone()
         if not row:
             return _bad("peer tidak ditemukan", 404)
+        merged = {name: row[name] for name in fields}
+        merged.update({name: data[name] for name in provided})
         try:
             core.validate_peer_policy(
-                row["neighbor_ip"], data.get("filter_in"), data.get("filter_out"),
-                data.get("communities"), multihop=data.get("multihop"),
-                source_address=data.get("source_address"),
+                row["neighbor_ip"], merged["filter_in"], merged["filter_out"],
+                merged["communities"], multihop=merged["multihop"],
+                source_address=merged["source_address"],
             )
-            mh = core.parse_multihop(data.get("multihop"))
-            src = core.parse_source_address(data.get("source_address"), row["neighbor_ip"])
+            mh = core.parse_multihop(merged["multihop"])
+            src = core.parse_source_address(merged["source_address"], row["neighbor_ip"])
         except ValueError as e:
             return _bad(e)
         cur.execute(
             "UPDATE bgp_peers SET filter_in=%s, filter_out=%s, communities=%s,"
             " multihop=%s, source_address=%s WHERE id=%s",
-            (data.get("filter_in"), data.get("filter_out"), data.get("communities"), mh, src, peer_id),
+            (merged["filter_in"], merged["filter_out"], merged["communities"], mh, src, peer_id),
         )
         conn.commit()
     finally:
         cur.close()
         conn.close()
     synced = core.sync_bird()
-    write_log("SUCCESS" if synced else "WARNING", "Policy Peer", f"{row['name']} diperbarui")
-    return _ok(id=peer_id, synced=synced)
+    write_log("SUCCESS" if synced else "WARNING", "Policy Peer",
+              f"{row['name']}: {', '.join(provided)}")
+    return _ok(id=peer_id, changed=provided, synced=synced)
 
 
 @bp.post("/peers/local-as")

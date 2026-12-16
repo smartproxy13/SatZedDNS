@@ -226,6 +226,21 @@ def main():
     check("prefix4 > 160000", isinstance(counts.get("ipv4"), int) and counts["ipv4"] > 160000, str(counts))
     check("prefix6 > 400", isinstance(counts.get("ipv6"), int) and counts["ipv6"] > 400, str(counts))
 
+    print("== PEER POLICY PARSIAL ==")
+    status, peers_body = call("GET", "peers")
+    target = next((p for p in (peers_body.get("items") or []) if p.get("filter_in") == "all"), None)
+    if target:
+        before = (target.get("multihop"), target.get("source_address"))
+        status, res = call("POST", "peers/policy", {"id": target["id"], "filter_in": "all"})
+        check("policy parsial 200", status == 200 and res.get("changed") == ["filter_in"], str(res)[:120])
+        status, after_body = call("GET", "peers")
+        after = next((p for p in (after_body.get("items") or []) if p["id"] == target["id"]), {})
+        check("multihop/source dipertahankan",
+              (after.get("multihop"), after.get("source_address")) == before,
+              f"{before} -> {(after.get('multihop'), after.get('source_address'))}")
+    status, res = call("POST", "peers/policy", {"id": 1})
+    check("policy tanpa field ditolak", status == 400, str(status))
+
     print("== INSPECT ==")
     status, body = call("GET", "inspect?ip=178.128.123.150")
     check("inspect blokir terdeteksi", status == 200 and body.get("blocked") is True, str(body)[:120])
