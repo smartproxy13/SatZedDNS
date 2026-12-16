@@ -36,6 +36,7 @@ from datetime import datetime
 os.environ["RTBH_DISABLE_SCHEDULER"] = "1"
 
 import crawler  # noqa: E402
+import iputil  # noqa: E402
 from app import get_db, write_log  # noqa: E402
 
 
@@ -51,6 +52,9 @@ SOCKET = os.environ.get("RTBH_BIRD_SOCKET", "/run/bird/bird.ctl")
 MAX_PREFIX = int(os.environ.get("RTBH_PEER_INGEST_MAX", "300000"))
 # Gabungkan semua peer accept-all jadi satu sumber di DB (default aktif).
 MERGE = os.environ.get("RTBH_PEER_INGEST_MERGE", "1") == "1"
+# Tolak prefix agregat (lebih pendek dari /32 IPv4 atau /128 IPv6) dari peer:
+# memblokir satu /24 berarti ikut memblokir seluruh alamat di dalamnya.
+REJECT_AGGREGATE = os.environ.get("RTBH_PEER_INGEST_REJECT_AGGREGATE", "1") == "1"
 MERGE_SOURCE = os.environ.get("RTBH_PEER_INGEST_SOURCE", "RTBH_PDN")
 
 _ROUTE_RE = re.compile(r"^([0-9a-fA-F:.]+/\d+)\s")
@@ -63,6 +67,42 @@ LAST_RUN: dict = {"at": None, "status": None, "targets": [], "added": 0, "delete
 def protocol_name(peer_name):
     """Sama dengan clean_name di core.build_peer_config (huruf/angka saja)."""
     return "".join(ch for ch in (peer_name or "") if ch.isalnum()) or "peer"
+
+
+# Prefix agregat terakhir yang dilaporkan per sumber, supaya peringatan tidak
+# ditulis ulang setiap putaran (60 detik).
+_LAST_AGGREGATES: dict = {}
+
+
+def split_host_prefixes(prefixes):
+    """Pisahkan host route (/32, /128) dari agregat. Return (host, agregat)."""
+    host, aggregates = set(), set()
+    for item in prefixes:
+        net = iputil.parse_net(item)
+        if net is None:
+            continue
+        text = str(net)
+        if net.prefixlen == net.max_prefixlen:
+            host.add(text)
+        else:
+            aggregates.add(text)
+    return host, aggregates
+
+
+def report_aggregates(source, aggregates, total):
+    """Catat prefix agregat yang ditolak (hanya bila berubah). Return jumlahnya."""
+    if not aggregates:
+        _LAST_AGGREGATES.pop(source, None)
+        return 0
+    if _LAST_AGGREGATES.get(source) == aggregates:
+        return len(aggregates)
+    _LAST_AGGREGATES[source] = set(aggregates)
+    contoh = ", ".join(sorted(aggregates)[:5])
+    pesan = (f"{source}: {len(aggregates)} dari {total} prefix adalah agregat "
+             f"(bukan /32 atau /128) — ditolak, contoh: {contoh}")
+    write_log("WARNING", "Ingest Peer", pesan)
+    print(f"[ingest] {pesan}")
+    return len(aggregates)
 
 
 def discover_targets(cur):
@@ -167,7 +207,8 @@ def sync(apply=True):
     conn = get_db()
     cur = conn.cursor()
     result = {"at": started.isoformat(timespec="seconds"), "status": None, "targets": [],
-              "added": 0, "deleted": 0, "skipped": [], "error": None}
+              "added": 0, "deleted": 0, "skipped": [], "error": None,
+              "reject_aggregate": REJECT_AGGREGATE, "aggregates": 0}
 
     try:
         targets = discover_targets(cur)
@@ -205,6 +246,14 @@ def sync(apply=True):
                 write_log("ERROR", "Ingest Peer",
                           f"{source}: {len(prefixes)} prefix melebihi batas {MAX_PREFIX} — dilewati")
                 continue
+            if REJECT_AGGREGATE:
+                host, aggregates = split_host_prefixes(prefixes)
+                rejected = report_aggregates(source, aggregates, len(prefixes))
+                result["aggregates"] = result.get("aggregates", 0) + rejected
+                if not host:
+                    result["skipped"].append(f"{source}: semua prefix agregat — dilewati")
+                    continue
+                prefixes = host
             collected[source] = prefixes
 
         result["mode"] = "merged" if MERGE else "per_peer"

@@ -578,7 +578,7 @@
           body: JSON.stringify({
             prefixes: $('rtbhBlPrefixes').value,
             reason: $('rtbhBlReason').value || 'Manual',
-            min_prefixlen: $('rtbhBlMinLen').value || null
+            // Blokir manual dikunci host-only oleh server; tidak ada parameter panjang prefix.
           })
         });
         toast(`${result.inserted} prefix ditambahkan${result.invalid ? `, ${result.invalid} ditolak` : ''}`);

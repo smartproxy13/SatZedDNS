@@ -293,12 +293,11 @@
           <div class="page-header"><div><span class="overline">Mitigation</span><h1>RTBH blacklist</h1><p>Daftar prefix yang diumumkan sebagai blackhole ke router.</p></div><span id="rtbhBlStatus" class="form-status">—</span></div>
           <div class="settings-layout wide lite-stack">
             <article class="settings-card">
-              <header><span class="setting-icon">＋</span><div><h2>Tambah prefix manual</h2><p>Satu prefix per baris. Whitelist tetap menang: prefix terlindungi otomatis ditolak. Perubahan langsung disinkronkan ke BIRD.</p></div></header>
+              <header><span class="setting-icon">＋</span><div><h2>Tambah prefix manual</h2><p>Satu prefix per baris, <strong>hanya host</strong>: <code>/32</code> untuk IPv4 dan <code>/128</code> untuk IPv6 (agregat ditolak). Whitelist tetap menang: prefix terlindungi otomatis ditolak.</p></div></header>
               <form id="rtbhBlForm">
                 <div class="field"><label for="rtbhBlPrefixes">Prefix</label><textarea id="rtbhBlPrefixes" rows="5" spellcheck="false" placeholder="203.0.113.10&#10;198.51.100.0/24"></textarea></div>
                 <div class="lite-form-grid">
                   <div class="field"><label for="rtbhBlReason">Label</label><input id="rtbhBlReason" type="text" maxlength="120" placeholder="Manual"></div>
-                  <div class="field"><label for="rtbhBlMinLen">Minimum prefix length</label><input id="rtbhBlMinLen" type="number" min="0" max="128" placeholder="host-only"></div>
                   <div class="field field-action"><button class="button primary" type="submit">Tambah &amp; blokir</button></div>
                 </div>
                 <footer><span>Perubahan langsung disinkronkan ke BIRD.</span></footer>

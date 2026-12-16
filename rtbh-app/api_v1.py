@@ -160,20 +160,22 @@ def blacklist_add():
     if not items:
         return _bad("prefixes kosong")
     reason = (data.get("reason") or "Manual").strip()[:255]
-    raw_min = data.get("min_prefixlen")
-    min_prefixlen = None
-    if str(raw_min or "").strip().isdigit():
-        min_prefixlen = int(raw_min)
 
+    # Blokir manual DIKUNCI host-only: /32 (IPv4) dan /128 (IPv6). Parameter
+    # `min_prefixlen` sengaja diabaikan supaya aturan ini tidak bisa dilemahkan
+    # lewat API. Whitelist tetap bebas (boleh /24 dan seterusnya).
     valid, invalid = [], []
     for item in items:
         net = iputil.parse_net(item)
-        if net is None or not iputil.passes_prefix_filter(net, min_prefixlen):
+        if net is None or not iputil.passes_prefix_filter(net, None):
             invalid.append(item)
             continue
         valid.append(str(net))
     if not valid:
-        return _bad("tidak ada prefix valid" + (f" ({len(invalid)} ditolak filter)" if invalid else ""))
+        return _bad(
+            "tidak ada prefix valid — blokir manual hanya menerima host (/32 IPv4, /128 IPv6)"
+            + (f"; {len(invalid)} entri ditolak" if invalid else "")
+        )
 
     conn = get_db()
     cur = conn.cursor()

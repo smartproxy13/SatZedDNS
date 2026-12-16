@@ -610,6 +610,11 @@ cd /opt/dnstrust-release && bash src/scripts/install-rtbh.sh --source /opt/rtbh-
 - Unit lama (`dnstrust-admin.service`, `dnstrust-admin-collect.*`, `dnstrust-admin-worker.*`)
   sudah dihapus, bukan hanya didisable: dashboard lite punya sampler metrik sendiri
   (`/var/lib/dnstrust-admin-lite/metrics.json`) sehingga collector 1 menit tidak diperlukan.
+- **Aturan panjang prefix**: blokir manual dikunci **host-only** (`/32` IPv4, `/128` IPv6) —
+  parameter `min_prefixlen` diabaikan pada endpoint manual. Feed memakai `feed_urls.min_prefixlen`
+  (kosong = host-only). Peer BGP: prefix **agregat ditolak** (`RTBH_PEER_INGEST_REJECT_AGGREGATE=1`),
+  dicatat sebagai `WARNING` di Logs dan dihitung di `health.peer_ingest.last.aggregates`.
+  Whitelist **bebas** (boleh /24 dan lebih pendek) karena bersifat melindungi.
 - **Ingest peer digabung menjadi satu sumber** (`RTBH_PEER_INGEST_MERGE=1`, nama
   `RTBH_PEER_INGEST_SOURCE=RTBH_PDN`): prefix dari semua peer `filter-in=all` digabung jadi
   satu sumber di DB, sehingga label di UI `Feed: RTBH_PDN` (bukan per peer). Kalau salah satu
