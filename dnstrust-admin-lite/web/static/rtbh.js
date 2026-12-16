@@ -465,9 +465,11 @@
       const peers = Object.entries((health.bird || {}).protocols || {})
         .map(([name, info]) => `${name}: ${info.state}`).join(' · ');
       if ($('rtbhBirdInfo')) {
-        $('rtbhBirdInfo').textContent =
+        const ringkas =
           `Prefix aktif ${fmt.format(counts.blackholes || 0)} · whitelist ${fmt.format(counts.whitelist || 0)} · feed ${counts.feeds || 0} · peer ${counts.peers || 0}` +
           (peers ? ` — ${peers}` : ' — BIRD belum punya peer');
+        $('rtbhBirdInfo').textContent = ringkas;
+        $('rtbhBirdInfo').title = ringkas;
       }
     }
   }
