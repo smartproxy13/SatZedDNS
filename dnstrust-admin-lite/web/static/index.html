@@ -367,7 +367,7 @@
                   <div class="field"><label for="rtbhPeerIn">Filter in</label><input id="rtbhPeerIn" type="text" placeholder="kosong / all / 10.0.0.0/8+"><p><strong>Kosong = reject semua</strong> (tidak menerima route apa pun dari peer). <strong><code>all</code> = accept semua</strong>. Daftar prefix = allow-list, tambahkan <code>+</code> untuk ikut more-specific (contoh <code>10.0.0.0/8+</code>).</p></div>
                   <div class="field"><label for="rtbhPeerOut">Filter out</label><input id="rtbhPeerOut" type="text" placeholder="kosong / all / 203.0.113.0/24"><p><strong>Kosong = reject semua</strong> (tidak mengumumkan prefix apa pun). <strong><code>all</code> = accept semua</strong> prefix RTBH. Daftar prefix = hanya prefix itu yang diumumkan.</p></div>
                 </div>
-                <div class="field"><label for="rtbhPeerComm">Communities</label><input id="rtbhPeerComm" type="text" placeholder="65535:666"></div>
+                <div class="field"><label for="rtbhPeerComm">Communities</label><input id="rtbhPeerComm" type="text" placeholder="kosong = 65535:666 / none / 65535:666 65001:100"><p><strong>Kosong = default <code>65535:666</code></strong> (RFC 7999 BLACKHOLE — standar RTBH). <strong><code>none</code></strong> = tanpa community sama sekali. Boleh lebih dari satu, dipisah spasi atau koma, format <code>AS:VAL</code>. Community ini ditempel saat export, jadi router tahu route itu harus di-blackhole.</p></div>
                 <label class="lite-check"><input id="rtbhPeerEnabledHint" type="checkbox" disabled checked> Peer langsung ditulis ke konfigurasi BIRD</label>
                 <footer><span>Validasi dilakukan server; policy tidak valid ditolak.</span></footer>
               </form>
