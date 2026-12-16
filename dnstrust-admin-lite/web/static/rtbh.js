@@ -187,6 +187,12 @@
     setText('rtbhOvWlAsnPrefix', num(asnPrefixes));
     setText('rtbhOvWlTotal', num(whitelistTotal));
 
+    // Sumber ingest BGP (Komdigi RTBH) — 0/kosong bila sesi belum Established.
+    // Cocokkan "Komdigi RTBH", BUKAN feed "Komdigi" yang juga mengandung kata Komdigi.
+    const sources = await api('sources').catch(() => ({ items: [] }));
+    const komdigi = (sources.items || []).find((s) => /komdigi\s*[-_]?\s*rtbh/i.test(s.name || ''));
+    setText('rtbhOvKomdigi', komdigi ? `${num(komdigi.total)} prefix` : '—');
+
     drawChart(stats.series || []);
 
     const list = await api('blacklist?per=10').catch(() => ({ by_reason: [] }));
