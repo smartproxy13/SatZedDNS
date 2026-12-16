@@ -223,3 +223,12 @@ input:focus,select:focus,textarea:focus{border-color:var(--accent);box-shadow:0 
 /* RTBH overview: beri jeda antara kartu KPI atas dan blok di bawahnya */
 [data-page="rtbh-overview"] .snapshot-strip{margin-top:18px}
 [data-page="rtbh-overview"] .settings-card{margin-top:18px}
+/* Jarak antar bagian dalam kartu tabel (filter -> tabel -> footer):
+   sebelumnya menempel (gap 0) di halaman RTBH blacklist, feeds, whitelist,
+   peers, dan Logs. */
+[data-page^="rtbh-"] .settings-card>.lite-form-grid,
+[data-page="logs"] .settings-card>.lite-form-grid{padding:16px 18px 0}
+[data-page^="rtbh-"] .settings-card>.table-scroll,
+[data-page="logs"] .settings-card>.table-scroll{margin-top:14px;border-top:1px solid var(--border)}
+[data-page^="rtbh-"] .settings-card>footer,
+[data-page="logs"] .settings-card>footer{border-top:1px solid var(--border)}

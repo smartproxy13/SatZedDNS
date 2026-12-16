@@ -335,6 +335,7 @@ func (s *Server) validCSRF(r *http.Request, token string) bool {
 // loginView adalah data template halaman login asli.
 type loginView struct {
 	Version string
+	LocalAS string
 	Error   bool
 	Changed bool
 }
@@ -344,6 +345,10 @@ type loginView struct {
 func (s *Server) renderLogin(w http.ResponseWriter, status int, view loginView) {
 	if view.Version == "" {
 		view.Version = s.cfg.Version
+	}
+	if view.LocalAS == "" {
+		// Dibaca dari settings RTBH (bgp_local_as), bukan angka hardcode.
+		view.LocalAS = s.rtbh.localAS()
 	}
 	var body bytes.Buffer
 	if err := s.login.Execute(&body, view); err != nil {
@@ -1545,7 +1550,7 @@ const loginHTML = `<!doctype html>
     <section class="auth-context">
       <div class="auth-brand"><img class="auth-logo" src="/assets/web/zetdns-logo-adaptive.svg" alt="SatZedDNS + RTBH — TRUST+ &amp; RTBH Nusantara"></div>
       <div class="auth-copy"><span class="overline">Private control plane</span><h1>Operate DNS and RTBH policy with confidence.</h1><p>Monitor resolver health, enforce filtering policy, run BGP blackhole mitigation, and audit every operational change from one secure workspace.</p></div>
-      <div class="auth-signals"><div><i></i><span><strong>Recursive DNS</strong><small>Validated resolution</small></span></div><div><i></i><span><strong>Policy database</strong><small>Atomic synchronization</small></span></div><div><i></i><span><strong>RTBH mitigation</strong><small>BGP blackhole · AS 152841</small></span></div><div><i></i><span><strong>Operator audit</strong><small>Tracked actions</small></span></div></div>
+      <div class="auth-signals"><div><i></i><span><strong>Recursive DNS</strong><small>Validated resolution</small></span></div><div><i></i><span><strong>Policy database</strong><small>Atomic synchronization</small></span></div><div><i></i><span><strong>RTBH mitigation</strong><small>{{if .LocalAS}}BGP blackhole · AS {{.LocalAS}}{{else}}BGP blackhole mitigation{{end}}</small></span></div><div><i></i><span><strong>Operator audit</strong><small>Tracked actions</small></span></div></div>
     </section>
     <section class="auth-panel">
       <div class="auth-form-wrap">

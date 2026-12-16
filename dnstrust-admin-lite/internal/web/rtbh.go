@@ -6,7 +6,9 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"dnstrust-admin-lite/internal/config"
@@ -22,6 +24,11 @@ type rtbhBridge struct {
 	baseURL string
 	token   string
 	client  *http.Client
+
+	// cache AS BIRD untuk teks halaman login (hindari panggilan API tiap render)
+	mu      sync.Mutex
+	asValue string
+	asAt    time.Time
 }
 
 func newRTBHBridge(cfg *config.Config) *rtbhBridge {
@@ -53,6 +60,47 @@ func readEnvValue(path, key string) string {
 
 func (b *rtbhBridge) ready() bool {
 	return b != nil && b.token != "" && b.baseURL != ""
+}
+
+// localAS membaca settings.bgp_local_as lewat API v1 untuk ditampilkan di halaman
+// login. Hasil di-cache 5 menit dan timeout-nya pendek supaya login tidak pernah
+// menggantung kalau proses RTBH sedang mati; kegagalan = string kosong (template
+// menampilkan teks tanpa nomor AS).
+func (b *rtbhBridge) localAS() string {
+	if !b.ready() {
+		return ""
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if !b.asAt.IsZero() && time.Since(b.asAt) < 5*time.Minute {
+		return b.asValue
+	}
+	// baseURL tidak memuat /api/v1 (config: http://127.0.0.1:5000), sedangkan
+	// proxy lain menambahkan prefix itu sendiri — di sini ditulis eksplisit.
+	req, err := http.NewRequest(http.MethodGet, strings.TrimRight(b.baseURL, "/")+"/api/v1/settings", nil)
+	if err != nil {
+		return b.asValue
+	}
+	req.Header.Set("X-RTBH-Token", b.token)
+	client := &http.Client{Timeout: 900 * time.Millisecond}
+	resp, err := client.Do(req)
+	if err != nil {
+		return b.asValue
+	}
+	defer func() { _ = resp.Body.Close() }()
+	var payload struct {
+		LocalAS json.RawMessage `json:"bgp_local_as"`
+	}
+	// API v1 mengembalikan bgp_local_as sebagai string ("152841"), bukan angka:
+	// decode via RawMessage lalu validasi numerik supaya tipe berubah pun tetap aman.
+	if resp.StatusCode == http.StatusOK && json.NewDecoder(resp.Body).Decode(&payload) == nil {
+		as := strings.TrimSpace(strings.Trim(string(payload.LocalAS), `"`))
+		if _, err := strconv.Atoi(as); err == nil && as != "" {
+			b.asValue = as
+			b.asAt = time.Now()
+		}
+	}
+	return b.asValue
 }
 
 // forward meneruskan method, query, dan body apa adanya ke API v1; hasilnya
