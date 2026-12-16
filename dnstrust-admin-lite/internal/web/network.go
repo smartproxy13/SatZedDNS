@@ -351,7 +351,11 @@ type interfacesConfig struct {
 	ipv6 map[string]ipv6Stanza
 	// gateway menandai interface yang punya default gateway IPv4.
 	gateway map[string]string
-	order   []string
+	// method menyimpan metode blok inet (static/dhcp/manual/loopback).
+	method map[string]string
+	// dns menyimpan dns-nameservers per interface.
+	dns   map[string][]string
+	order []string
 }
 
 func (c interfacesConfig) names() []string { return c.order }
@@ -369,6 +373,8 @@ func validateInterfaces(content string) (interfacesConfig, error) {
 		address: map[string]string{},
 		ipv6:    map[string]ipv6Stanza{},
 		gateway: map[string]string{},
+		method:  map[string]string{},
+		dns:     map[string][]string{},
 	}
 	lines := strings.Split(content, "\n")
 	stanza := ""
@@ -418,6 +424,7 @@ func validateInterfaces(content string) (interfacesConfig, error) {
 					cfg.ipv6[stanza] = ipv6Stanza{method: method}
 				} else {
 					cfg.address[stanza] = ""
+					cfg.method[stanza] = method
 				}
 				if !containsString(cfg.order, stanza) {
 					cfg.order = append(cfg.order, stanza)
@@ -478,6 +485,7 @@ func validateInterfaces(content string) (interfacesConfig, error) {
 				if net.ParseIP(strings.TrimSuffix(value, ",")) == nil {
 					return cfg, fmt.Errorf("baris %d: dns-nameservers %q bukan IP valid", lineNo, value)
 				}
+				cfg.dns[stanza] = append(cfg.dns[stanza], strings.TrimSuffix(value, ","))
 			}
 		}
 	}

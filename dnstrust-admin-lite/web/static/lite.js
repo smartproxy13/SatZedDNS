@@ -299,11 +299,10 @@
       }
       catch (error) { toast(error.message, true); }
     });
-    $('networkSave')?.addEventListener('click', () => saveNetwork(false));
+    $('networkIpv4Form')?.addEventListener('submit', saveNetworkIPv4);
+    $('networkIpv4Mode')?.addEventListener('change', syncNetworkIPv4Fields);
     $('networkIpv6Form')?.addEventListener('submit', saveNetworkIPv6);
     $('networkIpv6Mode')?.addEventListener('change', syncNetworkIPv6Fields);
-    $('networkApply')?.addEventListener('click', () => saveNetwork(true));
-    $('networkReload')?.addEventListener('click', () => loadNetwork());
   }
 
   function applyResolverSettings(settings) {
@@ -368,11 +367,9 @@
   }
 
   async function loadNetwork() {
-    const area = $('networkContent');
-    if (!area) return;
+    if (!$('networkIpv4Form') && !$('networkIpv6Form')) return;
     try {
       const info = await api('/api/network');
-      area.value = info.content || '';
       $('networkPath').textContent = info.path || '/etc/network/interfaces';
       const svc = info.services || {}, tools = info.tools || {};
       const otherActive = svc['networkmanager'] === 'active' || svc['systemd-networkd'] === 'active';
@@ -383,12 +380,85 @@
       const badge = $('networkStatus');
       badge.textContent = info.active_iface ? `${info.active_iface} ${info.active_address || ''}`.trim() : '—';
       badge.className = `form-status ${svc.networking === 'active' ? 'saved' : 'error'}`;
-      $('networkHint').textContent = info.modified ? `Terakhir diubah ${fmtDate(info.modified)} · ${info.size || 0} B · maksimum 64 KB` : 'Berkas belum ada';
+      $('networkHint').textContent = info.modified
+        ? `Terakhir diubah ${fmtDate(info.modified)} · ${info.size || 0} B`
+        : 'Berkas interfaces belum ada';
       renderBackups(info.backups || []);
       note($('networkNotice'), '', false);
       await loadHostInfo();
+      await loadNetworkIPv4();
       await loadNetworkIPv6();
     } catch (error) { toast(error.message, true); }
+  }
+
+  async function loadNetworkIPv4() {
+    const form = $('networkIpv4Form');
+    if (!form) return;
+    try {
+      const view = await api('/api/network/ipv4');
+      const select = $('networkIpv4Iface');
+      const names = view.interfaces || [];
+      const current = view.iface || view.active_iface || names[0] || '';
+      select.innerHTML = names.length
+        ? names.map(name => `<option value="${escapeHTML(name)}"${name === current ? ' selected' : ''}>${escapeHTML(name)}</option>`).join('')
+        : `<option value="${escapeHTML(current)}">${escapeHTML(current || '—')}</option>`;
+      $('networkIpv4Mode').value = view.mode === 'dhcp' ? 'dhcp' : 'static';
+      $('networkIpv4Address').value = view.address || '';
+      $('networkIpv4Gateway').value = view.gateway || '';
+      $('networkIpv4Dns').value = view.dns || '';
+      syncNetworkIPv4Fields();
+      const badge = $('networkStatus');
+      badge.textContent = view.active_iface ? `${view.active_iface} ${view.runtime || ''}`.trim() : '—';
+      badge.className = `form-status ${view.present ? 'saved' : ''}`;
+    } catch (error) { toast(error.message, true); }
+  }
+
+  function syncNetworkIPv4Fields() {
+    const isStatic = $('networkIpv4Mode')?.value !== 'dhcp';
+    ['networkIpv4Address', 'networkIpv4Gateway', 'networkIpv4Dns'].forEach(id => {
+      const field = $(id);
+      if (field) field.disabled = !isStatic;
+    });
+  }
+
+  async function saveNetworkIPv4(event) {
+    event.preventDefault();
+    const iface = $('networkIpv4Iface')?.value || '';
+    const mode = $('networkIpv4Mode')?.value || 'static';
+    const apply = Boolean($('networkIpv4Apply')?.checked);
+    if (!iface) { toast('Interface belum dipilih.', true); return; }
+    if (apply && !confirm('Terapkan sekarang? Layanan networking direstart dan sesi SSH/dashboard bisa terputus.')) return;
+    const button = document.querySelector('#networkIpv4Form button[type="submit"]');
+    if (button?.disabled) return;
+    const label = button?.textContent;
+    if (button) { button.disabled = true; button.textContent = 'Menyimpan…'; }
+    const payload = {
+      iface, mode, apply,
+      address: ($('networkIpv4Address')?.value || '').trim(),
+      gateway: ($('networkIpv4Gateway')?.value || '').trim(),
+      dns: ($('networkIpv4Dns')?.value || '').trim(),
+      sync_host: Boolean($('networkSyncHost')?.checked),
+    };
+    try {
+      const result = await api('/api/network/ipv4', { method: 'POST', body: JSON.stringify(payload) });
+      showNetworkResult(result);
+      toast(result.cert_error ? 'IPv4 disimpan, sertifikat gagal diperbarui'
+        : result.applied ? 'IPv4 diperbarui & diterapkan' : 'IPv4 disimpan, berlaku setelah reboot/terapkan',
+        Boolean(result.cert_error));
+      await loadNetwork();
+    } catch (error) {
+      if (error.forceRequired) {
+        if (!confirm(`${error.message || 'Alamat interface aktif berubah.'}\n\nLanjutkan? Koneksi bisa terputus.`)) return;
+        try {
+          const forced = await api('/api/network/ipv4', { method: 'POST', body: JSON.stringify({ ...payload, force: true }) });
+          showNetworkResult(forced);
+          toast(forced.applied ? 'IPv4 diperbarui & diterapkan' : 'IPv4 disimpan, berlaku setelah reboot/terapkan');
+          await loadNetwork();
+        } catch (inner) { toast(inner.message, true); }
+        return;
+      }
+      toast(error.message, true);
+    } finally { if (button) { button.disabled = false; button.textContent = label; } }
   }
 
   async function loadNetworkIPv6() {
@@ -458,37 +528,11 @@
     host.querySelectorAll('[data-restore]').forEach(button => button.addEventListener('click', async () => {
       if (!confirm(`Pulihkan ${button.dataset.restore}? Isi saat ini dibackup lebih dulu.`)) return;
       try {
-        const result = await api('/api/network/restore', {method:'POST', body:JSON.stringify({name:button.dataset.restore})});
-        if ($('networkContent')) $('networkContent').value = result.content || '';
+        await api('/api/network/restore', {method:'POST', body:JSON.stringify({name:button.dataset.restore})});
         toast('Konfigurasi jaringan dipulihkan');
         await loadNetwork();
       } catch (error) { toast(error.message, true); }
     }));
-  }
-
-  async function saveNetwork(apply) {
-    const content = $('networkContent'); if (!content) return;
-    if (content.value.length > 65536) { toast('Isi melebihi 64 KB.', true); return; }
-    const syncHost = Boolean($('networkSyncHost')?.checked);
-    if (apply && !confirm('Terapkan sekarang? Layanan networking direstart dan sesi SSH/dashboard bisa terputus.')) return;
-    try {
-      const result = await api('/api/network', {method:'POST', body:JSON.stringify({content:content.value, apply, sync_host:syncHost})});
-      showNetworkResult(result);
-      toast(result.cert_error ? 'Konfigurasi disimpan, sertifikat gagal diperbarui' : result.applied ? 'Jaringan + sertifikat diperbarui' : 'Konfigurasi disimpan, berlaku setelah reboot', Boolean(result.cert_error));
-      await loadNetwork();
-    } catch (error) {
-      if (error.forceRequired) {
-        if (!confirm(`${error.message || 'Alamat interface aktif berubah.'}\n\nLanjutkan? Koneksi bisa terputus.`)) return;
-        try {
-          const forced = await api('/api/network', {method:'POST', body:JSON.stringify({content:content.value, apply, force:true, sync_host:syncHost})});
-          showNetworkResult(forced);
-          toast(forced.applied ? 'Jaringan + sertifikat diperbarui' : 'Konfigurasi disimpan, berlaku setelah reboot');
-          await loadNetwork();
-        } catch (inner) { toast(inner.message, true); }
-        return;
-      }
-      toast(error.message, true);
-    }
   }
 
   function showNetworkResult(result) {

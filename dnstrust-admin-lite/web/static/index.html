@@ -226,20 +226,25 @@
               </form>
             </article>
             <article class="settings-card">
-              <header><span class="setting-icon">⛁</span><div><h2>Interface jaringan</h2><p id="networkPath">—</p></div><span id="networkStatus" class="form-status">—</span></header>
+              <header><span class="setting-icon">⛁</span><div><h2>IPv4 host</h2><p id="networkPath">—</p></div><span id="networkStatus" class="form-status">—</span></header>
               <div class="lite-note" id="networkServices">Memuat status layanan…</div>
               <div class="lite-note" id="networkHostInfo">IP host &amp; sertifikat: memuat…</div>
-              <div class="field"><label for="networkContent">Isi berkas</label><textarea id="networkContent" rows="18" spellcheck="false" placeholder="auto lo&#10;iface lo inet loopback&#10;&#10;allow-hotplug ens192&#10;iface ens192 inet static&#10;    address 192.0.2.10/24&#10;    gateway 192.0.2.1"></textarea></div>
               <div id="networkNotice" class="lite-note" hidden></div>
-              <div class="warning-note"><strong>Hati-hati</strong><span>Salah menulis alamat/gateway bisa memutus SSH dan dashboard. Simpan dulu (berlaku setelah reboot) atau gunakan <em>Simpan &amp; terapkan</em> — isi lama otomatis dipulihkan bila layanan networking gagal naik.</span></div>
-              <label class="lite-check"><input id="networkSyncHost" type="checkbox" role="switch" checked> Sekali klik: set IP host, buat ulang sertifikat, dan tambah subnet ke Client access</label>
-              <footer><span id="networkHint">Backup otomatis (maks 10) · maksimum 64 KB</span>
-                <div class="lite-actions">
-                  <button class="button subtle" type="button" id="networkReload">Muat ulang</button>
-                  <button class="button primary" type="button" id="networkSave">Simpan + sertifikat</button>
-                  <button class="button danger" type="button" id="networkApply">Simpan, terapkan + sertifikat</button>
+              <form id="networkIpv4Form">
+                <div class="lite-form-grid">
+                  <div class="field"><label for="networkIpv4Iface">Interface</label><select id="networkIpv4Iface"></select></div>
+                  <div class="field"><label for="networkIpv4Mode">Mode</label><select id="networkIpv4Mode"><option value="static">static — alamat tetap</option><option value="dhcp">dhcp — dari server</option></select></div>
                 </div>
-              </footer>
+                <div class="lite-form-grid">
+                  <div class="field"><label for="networkIpv4Address">Address (CIDR)</label><input id="networkIpv4Address" type="text" placeholder="192.0.2.10/24" spellcheck="false"></div>
+                  <div class="field"><label for="networkIpv4Gateway">Gateway</label><input id="networkIpv4Gateway" type="text" placeholder="192.0.2.1" spellcheck="false"></div>
+                </div>
+                <div class="field"><label for="networkIpv4Dns">DNS nameservers</label><input id="networkIpv4Dns" type="text" placeholder="1.1.1.1 9.9.9.9" spellcheck="false"><p>Dipisah spasi. Kosongkan untuk menghapus baris <code>dns-nameservers</code>.</p></div>
+                <div class="warning-note"><strong>Hati-hati</strong><span>Mengubah alamat interface aktif bisa memutus SSH dan dashboard. Simpan tanpa centang <em>Terapkan sekarang</em> supaya perubahan baru berlaku saat reboot.</span></div>
+                <label class="lite-check"><input id="networkSyncHost" type="checkbox" role="switch" checked> Perbarui IP host, sertifikat, dan subnet Client access</label>
+                <label class="lite-check"><input id="networkIpv4Apply" type="checkbox"> Terapkan sekarang (networking direstart; sesi bisa terputus)</label>
+                <footer><span id="networkHint">Hanya blok <code>inet</code> yang ditulis; backup otomatis.</span><button class="button primary" type="submit">Simpan IPv4</button></footer>
+              </form>
             </article>
             <article class="settings-card"><header><span class="setting-icon">↺</span><div><h2>Backup</h2><p>Setiap penyimpanan menyimpan versi sebelumnya di direktori yang sama.</p></div></header><div id="networkBackups" class="lite-note">Memuat…</div></article>
           </div>

@@ -649,6 +649,8 @@ func (s *Server) handleAPI(w http.ResponseWriter, r *http.Request) {
 		s.handleNetwork(w, r)
 	case "/api/network/ipv6":
 		s.handleNetworkIPv6(w, r)
+	case "/api/network/ipv4":
+		s.handleNetworkIPv4(w, r)
 	case "/api/network/restore":
 		s.handleNetworkRestore(w, r)
 	case "/api/settings/field":
