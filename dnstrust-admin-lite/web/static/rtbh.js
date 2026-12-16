@@ -796,6 +796,9 @@
           await loadBlacklist();
         } else if (dataset.rtbhFeedEdit) {
           fillFeedForm(dataset.rtbhFeedEdit);
+          // Gulir ke kartu "Tambah / ubah feed" di atas tabel lalu fokus ke Nama.
+          $('rtbhFeedForm')?.closest('.settings-card')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          setTimeout(() => $('rtbhFeedName')?.focus({ preventScroll: true }), 350);
         } else if (dataset.rtbhFeedSync) {
           await api('feeds/sync', { method: 'POST', body: JSON.stringify({ name: dataset.rtbhFeedSync }) });
           toast(`Sync ${dataset.rtbhFeedSync} dimulai`);
