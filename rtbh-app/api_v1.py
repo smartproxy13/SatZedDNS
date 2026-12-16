@@ -143,6 +143,8 @@ def health():
             "enabled": os.environ.get("RTBH_PEER_INGEST_ENABLE", "1") == "1",
             "interval": int(os.environ.get("RTBH_PEER_INGEST_INTERVAL", "60")),
             "max_prefix": peer_ingest.MAX_PREFIX,
+            "merge": peer_ingest.MERGE,
+            "source": peer_ingest.MERGE_SOURCE if peer_ingest.MERGE else None,
             "last": dict(peer_ingest.LAST_RUN),
         }
     except Exception as e:  # modul opsional

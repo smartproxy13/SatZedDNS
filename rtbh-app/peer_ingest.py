@@ -5,10 +5,17 @@ feed — prefix yang diumumkan peer masuk DB lebih dulu (sumber = nama peer), la
 `sync_bird()` menuliskannya sebagai rute statis `blackhole`; rute statis itulah
 yang diekspor ke peer lain. Tidak ada peer yang di-hardcode.
 
+Dua mode (env `RTBH_PEER_INGEST_MERGE`):
+  * `1` (default) — SEMUA peer accept-all digabung jadi satu sumber bernama
+    `RTBH_PEER_INGEST_SOURCE` (default `RTBH_PDN`). Prefix = gabungan peer yang
+    sedang `up`; kalau salah satu peer down lama, update dari peer lain tetap
+    dipakai dan prefix yang hanya berasal dari peer yang down ikut ditarik.
+  * `0` — mode lama: satu sumber per nama peer (`RTBH_PDN-1`, `RTBH_PDN-2`, …).
+
 Konsekuensi yang disengaja:
   * peer dengan filter-in berupa daftar prefix / kosong TIDAK diserap,
-  * sesi yang belum `up` dilewati (DB tidak diubah) — tidak pernah menghapus blokir
-    hanya karena sesi sedang flap,
+  * tidak ada satu pun peer `up` / tidak ada prefix -> DB tidak diubah
+    (tidak pernah menghapus blokir massal karena semua sesi sedang flap),
   * batch melebihi `RTBH_PEER_INGEST_MAX` dibatalkan (DB tidak diubah),
   * sumber milik peer yang policy-nya dicabut / peer dihapus ikut dibersihkan,
     kecuali namanya juga dipakai sebagai feed URL.
@@ -42,6 +49,9 @@ def _birdc_path():
 BIRDC = _birdc_path()
 SOCKET = os.environ.get("RTBH_BIRD_SOCKET", "/run/bird/bird.ctl")
 MAX_PREFIX = int(os.environ.get("RTBH_PEER_INGEST_MAX", "300000"))
+# Gabungkan semua peer accept-all jadi satu sumber di DB (default aktif).
+MERGE = os.environ.get("RTBH_PEER_INGEST_MERGE", "1") == "1"
+MERGE_SOURCE = os.environ.get("RTBH_PEER_INGEST_SOURCE", "RTBH_PDN")
 
 _ROUTE_RE = re.compile(r"^([0-9a-fA-F:.]+/\d+)\s")
 
@@ -105,12 +115,12 @@ def read_prefixes(proto):
     return prefixes
 
 
-def _cleanup_stale(cur, targets):
+def _cleanup_stale(cur, active):
     """Hapus sumber ingest yang peer-nya sudah tidak ber-policy accept-all.
 
-    Nama sumber yang juga dipakai feed URL tidak disentuh.
+    `active` = himpunan nama sumber yang masih dipakai. Nama yang juga dipakai
+    feed URL tidak disentuh.
     """
-    active = {t["source"] for t in targets}
     cur.execute("SELECT name FROM feed_urls")
     feeds = {row["name"] for row in cur.fetchall()}
     cur.execute("SELECT DISTINCT feed_name FROM blackhole_sources")
@@ -131,6 +141,26 @@ def _cleanup_stale(cur, targets):
     return removed
 
 
+def _relabel(cur, source):
+    """Samakan label `blackholes.reason` dengan aturan min(feed_name) untuk prefix
+    milik sumber gabungan (mis. 'Feed: RTBH_PDN-1' -> 'Feed: RTBH_PDN')."""
+    cur.execute(
+        """
+        UPDATE blackholes b
+           SET reason = 'Feed: ' || sub.feed_name
+          FROM (SELECT prefix, min(feed_name) AS feed_name
+                  FROM blackhole_sources
+                 WHERE prefix IN (SELECT prefix FROM blackhole_sources WHERE feed_name = %s)
+                 GROUP BY prefix) sub
+         WHERE b.prefix = sub.prefix
+           AND b.reason LIKE 'Feed: %%'
+           AND b.reason IS DISTINCT FROM 'Feed: ' || sub.feed_name
+        """,
+        (source,),
+    )
+    return cur.rowcount
+
+
 def sync(apply=True):
     """Tarik prefix semua peer accept-all ke DB. Return dict ringkas."""
     started = datetime.now()
@@ -145,7 +175,7 @@ def sync(apply=True):
 
         if not targets:
             result["status"] = "no_target"
-            cleaned = _cleanup_stale(cur, targets) if apply else 0
+            cleaned = _cleanup_stale(cur, set()) if apply else 0
             conn.commit()
             if cleaned:
                 import core
@@ -155,6 +185,8 @@ def sync(apply=True):
             return result
 
         changed = 0
+        # Kumpulkan prefix per peer yang benar-benar `up`.
+        collected = {}
         for target in targets:
             proto, source = target["proto"], target["source"]
             state = _protocol_state(proto)
@@ -173,23 +205,56 @@ def sync(apply=True):
                 write_log("ERROR", "Ingest Peer",
                           f"{source}: {len(prefixes)} prefix melebihi batas {MAX_PREFIX} — dilewati")
                 continue
+            collected[source] = prefixes
 
-            if not apply:
-                cur.execute("SELECT prefix FROM blackhole_sources WHERE feed_name = %s", (source,))
-                current = {row["prefix"] for row in cur.fetchall()}
-                add, minus = len(prefixes - current), len(current - prefixes)
-                result["added"] += add
-                result["deleted"] += minus
-                print(f"[dry-run] {source}: bird={len(prefixes)} db={len(current)} tambah={add} hapus={minus}")
-                continue
-
-            added, deleted = crawler.apply_prefix_set(cur, source, prefixes)
-            result["added"] += added
-            result["deleted"] += deleted
-            changed += added + deleted
+        result["mode"] = "merged" if MERGE else "per_peer"
+        result["source"] = MERGE_SOURCE if MERGE else None
+        if MERGE:
+            # Satu sumber gabungan: prefix = gabungan semua peer yang up. Peer yang
+            # down otomatis tidak menyumbang -> update dari peer lain tetap masuk
+            # dan prefix yang hanya dimiliki peer down ditarik (tidak basi).
+            result["up"] = sorted(collected)
+            result["down"] = [t2["source"] for t2 in targets if t2["source"] not in collected]
+            sets = [collected[name] for name in sorted(collected)]
+            union = set().union(*sets) if sets else set()
+            if len(union) > MAX_PREFIX:
+                write_log("ERROR", "Ingest Peer",
+                          f"gabungan {len(union)} prefix melebihi batas {MAX_PREFIX} — dilewati")
+                result["skipped"].append(f"gabungan: {len(union)} > batas {MAX_PREFIX}")
+                union = set()
+            if union:
+                if not apply:
+                    cur.execute("SELECT prefix FROM blackhole_sources WHERE feed_name = %s", (MERGE_SOURCE,))
+                    current = {row["prefix"] for row in cur.fetchall()}
+                    add, minus = len(union - current), len(current - union)
+                    result["added"] += add
+                    result["deleted"] += minus
+                    print(f"[dry-run] {MERGE_SOURCE}: bird={len(union)} db={len(current)} tambah={add} hapus={minus}"
+                          f" (up: {', '.join(result['up']) or '-'} | down: {', '.join(result['down']) or '-'})")
+                else:
+                    added, deleted = crawler.apply_prefix_set(cur, MERGE_SOURCE, union)
+                    result["added"] += added
+                    result["deleted"] += deleted
+                    result["relabeled"] = _relabel(cur, MERGE_SOURCE)
+                    changed += added + deleted
+        else:
+            for source in sorted(collected):
+                prefixes = collected[source]
+                if not apply:
+                    cur.execute("SELECT prefix FROM blackhole_sources WHERE feed_name = %s", (source,))
+                    current = {row["prefix"] for row in cur.fetchall()}
+                    add, minus = len(prefixes - current), len(current - prefixes)
+                    result["added"] += add
+                    result["deleted"] += minus
+                    print(f"[dry-run] {source}: bird={len(prefixes)} db={len(current)} tambah={add} hapus={minus}")
+                    continue
+                added, deleted = crawler.apply_prefix_set(cur, source, prefixes)
+                result["added"] += added
+                result["deleted"] += deleted
+                changed += added + deleted
 
         if apply:
-            changed += _cleanup_stale(cur, targets)
+            changed += _cleanup_stale(cur, {MERGE_SOURCE} if MERGE else set(collected))
         conn.commit()
 
         if not apply:

@@ -602,6 +602,12 @@ cd /opt/dnstrust-release && bash src/scripts/install-rtbh.sh --source /opt/rtbh-
 - Deploy kode RTBH memakai **`./deploy.sh`** di root repo (dulu ada `rtbh-app/deploy.sh`):
   bundle dan aplikasi RTBH dikirim dalam satu perintah. `rtbh-app/` sekarang bagian dari repo
   ini (bukan repo terpisah), jadi satu commit mencakup resolver dan RTBH.
+- **Ingest peer digabung menjadi satu sumber** (`RTBH_PEER_INGEST_MERGE=1`, nama
+  `RTBH_PEER_INGEST_SOURCE=RTBH_PDN`): prefix dari semua peer `filter-in=all` digabung jadi
+  satu sumber di DB, sehingga label di UI `Feed: RTBH_PDN` (bukan per peer). Kalau salah satu
+  peer down lama, update dari peer lain tetap masuk dan prefix yang hanya dimiliki peer yang
+  down ikut ditarik — tidak ada data basi. Set `RTBH_PEER_INGEST_MERGE=0` untuk kembali ke
+  satu sumber per peer (`RTBH_PDN-1`, `RTBH_PDN-2`, …).
 - Sesi BGP hanya terbentuk setelah router mengizinkan neighbor host ini (`multihop=yes`, AS 152841).
   Selama itu `birdc show protocols` menampilkan `Active` dan tidak ada prefix yang diumumkan.
 - RTBH di host ini adalah **speaker kedua**: server lama tidak dihentikan dan tidak diubah, jadi
