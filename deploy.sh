@@ -24,15 +24,10 @@ if [ -f "$REPO_ROOT/.deploy.env" ]; then
     # shellcheck disable=SC1091
     . "$REPO_ROOT/.deploy.env"
 fi
-if [ -f "$REPO_ROOT/rtbh-app/.deploy.env" ]; then
-    # kompatibilitas: konfigurasi lama RTBH_HOST/RTBH_PORT
-    # shellcheck disable=SC1091
-    . "$REPO_ROOT/rtbh-app/.deploy.env"
-fi
 
-VPS_HOST=${VPS_HOST:-${RTBH_HOST:-}}
-VPS_PORT=${VPS_PORT:-${RTBH_PORT:-22}}
-VPS_USER=${VPS_USER:-${RTBH_USER:-root}}
+VPS_HOST=${VPS_HOST:-}
+VPS_PORT=${VPS_PORT:-22}
+VPS_USER=${VPS_USER:-root}
 REMOTE_DIR=${REMOTE_DIR:-/opt/dnstrust-release}
 RTBH_DIR=${RTBH_DIR:-/opt/rtbh-app}
 
