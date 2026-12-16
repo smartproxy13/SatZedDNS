@@ -348,29 +348,43 @@
     setText('rtbhPeerCount', peerSummary(items));
     if ($('rtbhLocalAs') && !$('rtbhLocalAs').value) $('rtbhLocalAs').value = data.local_as || '';
 
-    const rows = items.map((peer) => {
-      // Label state diringkas (tabel sudah punya tooltip) supaya kolom tidak melebar.
+    const cards = items.map((peer) => {
       const stateShort = /estab/i.test(peer.state || '') ? 'Up' : (peer.state || '—');
       const badge = `<span title="${esc(peer.state || '')}">${statusCell(peerKind(peer.state), stateShort)}</span>`;
-      const clipText = (value, len) => (value.length > len ? `${value.slice(0, len - 1)}…` : value);
       const multihop = peer.multihop ? String(peer.multihop) : 'direct';
       const source = peer.source_address || 'auto';
       const filterIn = (peer.filter_in || '').trim() || 'reject';
-      return `<tr>
-        <td><strong>${esc(peer.name)}</strong></td><td>${esc(peer.neighbor_ip)}</td><td>${esc(peer.remote_as)}</td>
-        <td>${esc(multihop)}</td>
-        <td title="${esc(source)}">${esc(clipText(source, 18))}</td>
-        <td title="${esc(filterIn)}">${esc(clipText(filterIn, 16))}</td>
-        <td>${typeChip(peer.type)}</td>
-        <td>${badge}</td><td>${esc(shortUptime(peer.since))}</td>
-        <td title="imported ${num(peer.imported)} · exported ${num(peer.exported)}">${num(peer.imported)} / ${num(peer.exported)}</td>
-        <td class="lite-actions">
+      const filterOut = (peer.filter_out || '').trim() || 'reject';
+      const communities = (peer.communities || '').trim() || 'default 65535:666';
+      // Semua parameter konfigurasi peer ditampilkan, bukan hanya kolom tabel.
+      const facts = [
+        ['Neighbor', peer.neighbor_ip],
+        ['Remote AS', `AS${peer.remote_as}`],
+        ['Multihop', multihop],
+        ['Source', source],
+        ['Filter in', filterIn],
+        ['Filter out', filterOut],
+        ['Communities', communities],
+        ['Uptime', shortUptime(peer.since)],
+        ['Rute in / out', `${num(peer.imported)} / ${num(peer.exported)}`],
+        ['Status', peer.enabled ? 'aktif' : 'nonaktif']
+      ];
+      const factHtml = facts.map(([label, value]) =>
+        `<div><dt>${esc(label)}</dt><dd title="${esc(value)}">${esc(value)}</dd></div>`).join('');
+      return `<article class="rtbh-peer-card${peer.enabled ? '' : ' is-off'}">
+        <header>
+          <div class="rtbh-peer-title"><strong>${esc(peer.name)}</strong><small>${esc(peer.neighbor_ip)}</small></div>
+          <div class="rtbh-peer-tags">${typeChip(peer.type)}${badge}</div>
+        </header>
+        <dl class="rtbh-peer-facts">${factHtml}</dl>
+        <footer>
           <button class="button subtle rtbh-icon-btn" type="button" title="${peer.enabled ? 'Nonaktifkan' : 'Aktifkan'}" aria-label="${peer.enabled ? 'Nonaktifkan' : 'Aktifkan'}" data-rtbh-peer-toggle="${peer.id}" data-rtbh-peer-enabled="${peer.enabled ? '1' : '0'}" data-rtbh-peer-name="${esc(peer.name)}">${ICON_POWER}</button>
           <button class="button subtle rtbh-icon-btn" type="button" title="Ubah" aria-label="Ubah" data-rtbh-peer-edit="${peer.id}">${ICON_EDIT}</button>
           <button class="button danger rtbh-icon-btn" type="button" title="Hapus" aria-label="Hapus" data-rtbh-peer-del="${peer.id}" data-rtbh-peer-name="${esc(peer.name)}">${ICON_TRASH}</button>
-        </td></tr>`;
+        </footer>
+      </article>`;
     });
-    $('rtbhPeerRows').innerHTML = rows.length ? rows.join('') : '<tr><td colspan="11">Belum ada peer.</td></tr>';
+    $('rtbhPeerRows').innerHTML = cards.length ? cards.join('') : '<p class="lite-note">Belum ada peer.</p>';
     state.peerCache = items;
   }
 

@@ -265,4 +265,18 @@ input:focus,select:focus,textarea:focus{border-color:var(--accent);box-shadow:0 
    pada kolom di sebelahnya (tanpa label di atasnya). */
 [data-page^="rtbh-"] .field-action{display:flex;align-items:flex-end}
 [data-page^="rtbh-"] .field-action .button{width:100%}
+/* Status sesi RTBH peers: satu kartu per peer BGP (2 kolom -> 2 atas 2 bawah). */
+[data-page="rtbh-peers"] .rtbh-peer-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;padding:16px 18px}
+@media(max-width:900px){[data-page="rtbh-peers"] .rtbh-peer-grid{grid-template-columns:1fr}}
+.rtbh-peer-card{display:flex;flex-direction:column;gap:11px;padding:14px;border:1px solid var(--border);border-radius:10px;background:var(--surface-soft)}
+.rtbh-peer-card.is-off{opacity:.62}
+.rtbh-peer-card>header{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
+.rtbh-peer-title strong{display:block;font-size:14px;font-weight:680;letter-spacing:-.01em}
+.rtbh-peer-title small{display:block;margin-top:2px;font:11px "SFMono-Regular",Consolas,monospace;color:var(--muted)}
+.rtbh-peer-tags{display:flex;align-items:center;gap:7px;flex-wrap:wrap;justify-content:flex-end}
+.rtbh-peer-facts{margin:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px 16px}
+.rtbh-peer-facts>div{min-width:0}
+.rtbh-peer-facts dt{font-size:9px;letter-spacing:.09em;text-transform:uppercase;color:var(--muted);font-weight:750}
+.rtbh-peer-facts dd{margin:3px 0 0;font:11px/1.45 "SFMono-Regular",Consolas,monospace;color:var(--text-soft);overflow-wrap:anywhere}
+.rtbh-peer-card>footer{display:flex;justify-content:center;gap:6px;margin-top:auto;padding-top:2px}
 
