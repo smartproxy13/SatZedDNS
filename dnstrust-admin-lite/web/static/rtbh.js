@@ -457,18 +457,18 @@
   // --------------------------------------------------------------- settings
   async function loadSettings() {
     const data = await api('settings');
-    $('rtbhSetInterval').value = data.sync_interval || '';
-    $('rtbhSetLocalAs').value = data.bgp_local_as || '';
-    if ($('rtbhLocalAs')) $('rtbhLocalAs').value = data.bgp_local_as || '';
+    if ($('rtbhSetInterval')) $('rtbhSetInterval').value = data.sync_interval || '';
     setText('rtbhSetStatus', 'tersimpan');
     const health = await api('health').catch(() => null);
     if (health) {
       const counts = health.db || {};
       const peers = Object.entries((health.bird || {}).protocols || {})
         .map(([name, info]) => `${name}: ${info.state}`).join(' · ');
-      $('rtbhBirdInfo').textContent =
-        `Prefix aktif ${fmt.format(counts.blackholes || 0)} · whitelist ${fmt.format(counts.whitelist || 0)} · feed ${counts.feeds || 0} · peer ${counts.peers || 0}` +
-        (peers ? ` — ${peers}` : ' — BIRD belum punya peer');
+      if ($('rtbhBirdInfo')) {
+        $('rtbhBirdInfo').textContent =
+          `Prefix aktif ${fmt.format(counts.blackholes || 0)} · whitelist ${fmt.format(counts.whitelist || 0)} · feed ${counts.feeds || 0} · peer ${counts.peers || 0}` +
+          (peers ? ` — ${peers}` : ' — BIRD belum punya peer');
+      }
     }
   }
 
@@ -665,13 +665,13 @@
       } catch (error) { toast(error.message, true); }
     });
 
-    // settings
+    // settings (kartu RTBH di halaman Operations; Local AS ada di halaman RTBH peers)
     $('rtbhSetForm')?.addEventListener('submit', async (event) => {
       event.preventDefault();
       try {
         await api('settings', {
           method: 'POST',
-          body: JSON.stringify({ sync_interval: $('rtbhSetInterval').value, bgp_local_as: $('rtbhSetLocalAs').value })
+          body: JSON.stringify({ sync_interval: $('rtbhSetInterval').value })
         });
         toast('Settings disimpan');
         await loadSettings();
@@ -754,7 +754,7 @@
     'rtbh-whitelist': loadWhitelist,
     'rtbh-peers': loadPeers,
     'logs': loadLogs,
-    'rtbh-settings': loadSettings
+    'operations': loadSettings
   };
 
   window.Rtbh = {
