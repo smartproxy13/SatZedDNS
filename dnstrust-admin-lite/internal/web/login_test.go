@@ -41,7 +41,7 @@ func TestLoginPageMatchesOriginal(t *testing.T) {
 	}
 	body := rec.Body.String()
 	for _, want := range []string{
-		"<title>Sign in · ZetDNS</title>",
+		"<title>Sign in · SatZedDNS + RTBH</title>",
 		`class="auth-body"`,
 		`class="auth-shell"`,
 		`class="auth-context"`,

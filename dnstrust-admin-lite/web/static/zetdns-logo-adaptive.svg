@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 360" role="img" aria-labelledby="title desc">
-  <title id="title">ZetDNS — DNS Trust+ Nusantara</title>
-  <desc id="desc">Adaptive ZetDNS logo for light and dark web themes.</desc>
+  <title id="title">SatZedDNS + RTBH — TRUST+ &amp; RTBH Nusantara</title>
+  <desc id="desc">Adaptive SatZedDNS + RTBH logo for light and dark web themes.</desc>
 
   <defs>
     <linearGradient id="zetGradient" x1="0" y1="0" x2="1" y2="1">
@@ -25,6 +25,7 @@
     :root {
       --zet-text: #0B2A4A;
       --dns-text: #008FA9;
+      --rtbh-text: #0D5FD4;
       --tagline: #3E5366;
       --network: #0B6EDC;
       --islands: #0D7FB8;
@@ -35,6 +36,7 @@
       :root {
         --zet-text: #EAF6FF;
         --dns-text: #32D8DC;
+        --rtbh-text: #8FC2FF;
         --tagline: #C8D8E5;
         --network: #45B7FF;
         --islands: #66D6E8;
@@ -44,10 +46,12 @@
 
     .brand-zet { fill: var(--zet-text); }
     .brand-dns { fill: var(--dns-text); }
+    .brand-rtbh { fill: var(--rtbh-text); }
     .tagline { fill: var(--tagline); }
     .network { stroke: var(--network); }
     .islands { fill: var(--islands); }
     .outline { stroke: var(--outline); }
+    .wordmark { font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif; }
   </style>
 
   <!-- ICON -->
@@ -86,14 +90,12 @@
     </g>
   </g>
 
-  <!-- WORDMARK -->
-  <g transform="translate(390 0)">
-    <text x="0" y="183" font-family="Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif"
-          font-size="111" font-weight="800" letter-spacing="-5" class="brand-zet">Zet</text>
-    <text x="177" y="183" font-family="Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif"
-          font-size="111" font-weight="800" letter-spacing="-4" class="brand-dns">DNS</text>
+  <!-- WORDMARK: SatZedDNS + RTBH -->
+  <g transform="translate(400 0)">
+    <text x="0" y="176" class="wordmark" font-size="82" font-weight="800" letter-spacing="-2.5">
+      <tspan class="brand-zet">SatZed</tspan><tspan class="brand-dns">DNS</tspan><tspan class="brand-rtbh"> + RTBH</tspan>
+    </text>
 
-    <text x="5" y="244" font-family="Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif"
-          font-size="42" font-weight="650" letter-spacing=".1" class="tagline">DNS Trust+ Nusantara</text>
+    <text x="4" y="238" class="wordmark tagline" font-size="34" font-weight="650" letter-spacing=".4">TRUST+ &amp; RTBH NUSANTARA</text>
   </g>
 </svg>

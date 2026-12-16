@@ -1537,15 +1537,15 @@ const loginHTML = `<!doctype html>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-      <title>Sign in · ZetDNS</title>
+      <title>Sign in · SatZedDNS + RTBH</title>
   <link rel="stylesheet" href="/assets/web/style.css?v={{.Version}}">
 </head>
 <body class="auth-body" data-theme="light">
   <main class="auth-shell">
     <section class="auth-context">
-      <div class="auth-brand"><img class="auth-logo" src="/assets/web/zetdns-logo-adaptive.svg" alt="ZetDNS — DNS Trust+ Nusantara"></div>
-      <div class="auth-copy"><span class="overline">Private control plane</span><h1>Operate DNS policy with confidence.</h1><p>Monitor resolver health, enforce filtering policy, and audit every operational change from one secure workspace.</p></div>
-      <div class="auth-signals"><div><i></i><span><strong>Recursive DNS</strong><small>Validated resolution</small></span></div><div><i></i><span><strong>Policy database</strong><small>Atomic synchronization</small></span></div><div><i></i><span><strong>Operator audit</strong><small>Tracked actions</small></span></div></div>
+      <div class="auth-brand"><img class="auth-logo" src="/assets/web/zetdns-logo-adaptive.svg" alt="SatZedDNS + RTBH — TRUST+ &amp; RTBH Nusantara"></div>
+      <div class="auth-copy"><span class="overline">Private control plane</span><h1>Operate DNS and RTBH policy with confidence.</h1><p>Monitor resolver health, enforce filtering policy, run BGP blackhole mitigation, and audit every operational change from one secure workspace.</p></div>
+      <div class="auth-signals"><div><i></i><span><strong>Recursive DNS</strong><small>Validated resolution</small></span></div><div><i></i><span><strong>Policy database</strong><small>Atomic synchronization</small></span></div><div><i></i><span><strong>RTBH mitigation</strong><small>BGP blackhole · AS 152841</small></span></div><div><i></i><span><strong>Operator audit</strong><small>Tracked actions</small></span></div></div>
     </section>
     <section class="auth-panel">
       <div class="auth-form-wrap">
