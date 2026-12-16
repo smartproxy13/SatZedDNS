@@ -20,6 +20,21 @@
   const $ = (id) => document.getElementById(id);
   const setText = (id, value) => { const node = $(id); if (node) node.textContent = value == null ? '—' : String(value); };
   const num = (value) => (value == null || value === '' ? '—' : fmt.format(Number(value)));
+  // Status seragam dengan tabel ZetDNS: titik warna + label (lihat .lite-dot).
+  const statusCell = (kind, label) => `<span class="lite-dot ${kind}"></span>${esc(label)}`;
+  const peerKind = (state) => {
+    const text = String(state || '').toLowerCase();
+    if (text.includes('estab')) return 'ok';
+    if (text.includes('down') || text.includes('idle') || text.includes('start')) return 'warn';
+    return 'warn';
+  };
+  const feedKind = (feed) => {
+    const status = String(feed.last_status || '').toUpperCase();
+    if (!feed.enabled) return 'warn';
+    if (status === 'OK') return 'ok';
+    if (status === 'ERROR') return 'bad';
+    return 'warn';
+  };
   const esc = (value) => String(value == null ? '' : value).replace(/[&<>"']/g, (ch) => (
     { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]
   ));
@@ -159,7 +174,7 @@
 
     const rows = (data.items || []).map((row) => (
       `<tr><td>${esc(row.prefix)}</td><td>${esc(row.reason || '—')}</td><td>${esc((row.created_at || '').replace('T', ' '))}</td>` +
-      `<td><button class="button subtle" type="button" data-rtbh-bl-del="${esc(row.prefix)}">Hapus</button></td></tr>`
+      `<td class="lite-actions"><button class="button danger" type="button" data-rtbh-bl-del="${esc(row.prefix)}">Hapus</button></td></tr>`
     ));
     $('rtbhBlRows').innerHTML = rows.length ? rows.join('') : '<tr><td colspan="4">Tidak ada prefix cocok.</td></tr>';
 
@@ -175,14 +190,12 @@
   // ------------------------------------------------------------------ feeds
   function feedRow(feed) {
     const interval = feed.sync_interval == null ? '<em>global</em>' : `${feed.sync_interval} mnt`;
-    const status = feed.enabled
-      ? `<span class="health-badge success"><i></i><span>${esc(feed.last_status || 'aktif')}</span></span>`
-      : '<span class="health-badge warning"><i></i><span>bypass</span></span>';
+    const status = statusCell(feedKind(feed), feed.enabled ? (feed.last_status || 'AKTIF') : 'BYPASS');
     const last = feed.last_sync_at ? feed.last_sync_at.replace('T', ' ') : '—';
     return `<tr>
-      <td>${esc(feed.name)}</td><td>${esc(feed.version)}</td><td>${num(feed.blocks)}</td>
+      <td><strong>${esc(feed.name)}</strong></td><td>${esc(feed.version)}</td><td>${num(feed.blocks)}</td>
       <td>${interval}</td><td>${status}</td><td>${esc(last)}</td>
-      <td>
+      <td class="lite-actions">
         <button class="button subtle" type="button" data-rtbh-feed-edit="${feed.id}">Ubah</button>
         <button class="button subtle" type="button" data-rtbh-feed-sync="${esc(feed.name)}">Sync</button>
         <button class="button subtle" type="button" data-rtbh-feed-toggle="${feed.id}">${feed.enabled ? 'Bypass' : 'Aktifkan'}</button>
@@ -251,15 +264,16 @@
 
     const rows = (list.items || []).map((row) => (
       `<tr><td>${esc(row.prefix)}</td><td>${esc(row.reason || '—')}</td><td>${esc((row.created_at || '').replace('T', ' '))}</td>` +
-      `<td><button class="button subtle" type="button" data-rtbh-wl-del="${esc(row.prefix)}">Cabut</button></td></tr>`
+      `<td class="lite-actions"><button class="button danger" type="button" data-rtbh-wl-del="${esc(row.prefix)}">Cabut</button></td></tr>`
     ));
     $('rtbhWlRows').innerHTML = rows.length ? rows.join('') : '<tr><td colspan="4">Whitelist kosong.</td></tr>';
 
     const asnRows = (asn.items || []).map((row) => (
-      `<tr><td>AS${esc(row.asn)}</td><td>${esc(row.note || '—')}</td><td>${num(row.entries)}</td>` +
-      `<td><button class="button danger" type="button" data-rtbh-wlasn-del="${esc(row.asn)}">Cabut</button></td></tr>`
+      `<tr><td><strong>AS${esc(row.asn)}</strong></td><td>${esc(row.note || '—')}</td><td>${num(row.entries)}</td>` +
+      `<td class="lite-actions"><button class="button danger" type="button" data-rtbh-wlasn-del="${esc(row.asn)}">Cabut</button></td></tr>`
     ));
     $('rtbhWlAsnRows').innerHTML = asnRows.length ? asnRows.join('') : '<tr><td colspan="4">Belum ada whitelist ASN.</td></tr>';
+    setText('rtbhWlAsnCount', `${(asn.items || []).length} ASN`);
 
     const groupItems = groups.items || [];
     setText('rtbhWlGroupCount', `${groupItems.length} grup`);
@@ -267,7 +281,7 @@
       const kind = group.asn ? 'ASN' : (/^feed:/i.test(group.label) ? 'Feed' : 'Manual');
       const badge = group.asn ? `<strong>AS${esc(group.asn)}</strong>` : esc(group.label);
       return `<tr><td>${badge}</td><td>${kind}</td><td>${num(group.total)}</td>` +
-        `<td><button class="button danger" type="button" data-rtbh-wlgroup-del="${esc(group.label)}" data-rtbh-wlgroup-total="${group.total}">Hapus grup</button></td></tr>`;
+        `<td class="lite-actions"><button class="button danger" type="button" data-rtbh-wlgroup-del="${esc(group.label)}" data-rtbh-wlgroup-total="${group.total}">Hapus grup</button></td></tr>`;
     });
     $('rtbhWlGroupRows').innerHTML = groupRows.length ? groupRows.join('') : '<tr><td colspan="4">Belum ada data.</td></tr>';
   }
@@ -281,13 +295,12 @@
     if ($('rtbhLocalAs') && !$('rtbhLocalAs').value) $('rtbhLocalAs').value = data.local_as || '';
 
     const rows = items.map((peer) => {
-      const ok = /estab/i.test(peer.state || '');
-      const badge = `<span class="health-badge ${ok ? 'success' : 'danger'}"><i></i><span>${esc(peer.state || '—')}</span></span>`;
+      const badge = statusCell(peerKind(peer.state), peer.state || '—');
       return `<tr>
-        <td>${esc(peer.name)}</td><td>${esc(peer.neighbor_ip)}</td><td>${esc(peer.remote_as)}</td>
+        <td><strong>${esc(peer.name)}</strong></td><td>${esc(peer.neighbor_ip)}</td><td>${esc(peer.remote_as)}</td>
         <td>${badge}</td><td>${esc(peer.since || '—')}</td>
         <td>${num(peer.imported)}</td><td>${num(peer.exported)}</td>
-        <td>
+        <td class="lite-actions">
           <button class="button subtle" type="button" data-rtbh-peer-edit="${peer.id}">Ubah</button>
           <button class="button danger" type="button" data-rtbh-peer-del="${peer.id}" data-rtbh-peer-name="${esc(peer.name)}">Hapus</button>
         </td></tr>`;
