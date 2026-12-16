@@ -59,11 +59,6 @@
     return `${days ? `${days}d ` : ''}${pad(part(/(\d+)\s*Jam/i))}:${pad(part(/(\d+)\s*Menit/i))}:${pad(part(/(\d+)\s*Dtk/i))}`;
   };
 
-  // Ikon tombol aksi (inline SVG) — dipakai tabel RTBH peers.
-  const ICON_POWER = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v8"/><path d="M7.5 7.5a7 7 0 1 0 9 0"/></svg>';
-  const ICON_EDIT = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l4.5-1L19 8.5 15.5 5 5 15.5 4 20z"/><path d="M13.5 7L17 10.5"/></svg>';
-  const ICON_TRASH = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16"/><path d="M9.5 7V4.8h5V7"/><path d="M6.5 7l.9 12.2h9.2L17.5 7"/></svg>';
-
   function toast(message, isError = false) {
     const region = $('toastRegion');
     if (!region) return;
@@ -378,9 +373,9 @@
         </header>
         <dl class="rtbh-peer-facts">${factHtml}</dl>
         <footer>
-          <button class="button subtle rtbh-icon-btn" type="button" title="${peer.enabled ? 'Nonaktifkan' : 'Aktifkan'}" aria-label="${peer.enabled ? 'Nonaktifkan' : 'Aktifkan'}" data-rtbh-peer-toggle="${peer.id}" data-rtbh-peer-enabled="${peer.enabled ? '1' : '0'}" data-rtbh-peer-name="${esc(peer.name)}">${ICON_POWER}</button>
-          <button class="button subtle rtbh-icon-btn" type="button" title="Ubah" aria-label="Ubah" data-rtbh-peer-edit="${peer.id}">${ICON_EDIT}</button>
-          <button class="button danger rtbh-icon-btn" type="button" title="Hapus" aria-label="Hapus" data-rtbh-peer-del="${peer.id}" data-rtbh-peer-name="${esc(peer.name)}">${ICON_TRASH}</button>
+          <button class="button subtle" type="button" data-rtbh-peer-toggle="${peer.id}" data-rtbh-peer-enabled="${peer.enabled ? '1' : '0'}" data-rtbh-peer-name="${esc(peer.name)}">${peer.enabled ? 'Nonaktifkan' : 'Aktifkan'}</button>
+          <button class="button subtle" type="button" data-rtbh-peer-edit="${peer.id}">Ubah</button>
+          <button class="button danger" type="button" data-rtbh-peer-del="${peer.id}" data-rtbh-peer-name="${esc(peer.name)}">Hapus</button>
         </footer>
       </article>`;
     });
@@ -820,6 +815,9 @@
           await loadWhitelist();
         } else if (dataset.rtbhPeerEdit) {
           fillPeerForm(dataset.rtbhPeerEdit);
+          // Gulir otomatis ke kartu "Tambah / ubah peer" di bawah kartu status.
+          $('rtbhPeerForm')?.closest('.settings-card')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          setTimeout(() => $('rtbhPeerName')?.focus({ preventScroll: true }), 350);
         } else if (dataset.rtbhPeerToggle) {
           const wasEnabled = dataset.rtbhPeerEnabled === '1';
           if (wasEnabled && !confirm(`Nonaktifkan peer ${dataset.rtbhPeerName}? Sesi BGP diputus dan rutenya ditarik dari BIRD.`)) return;

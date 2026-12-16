@@ -258,9 +258,7 @@ input:focus,select:focus,textarea:focus{border-color:var(--accent);box-shadow:0 
 [data-page^="rtbh-"] .lite-table td:last-child{text-align:center}
 [data-page^="rtbh-"] .lite-table td:last-child .lite-actions,
 [data-page^="rtbh-"] .lite-table td.lite-actions{justify-content:center;flex-wrap:wrap}
-/* Tombol aksi berbentuk ikon (dipakai tabel RTBH peers). */
-.rtbh-icon-btn{width:30px;height:28px;min-height:28px;padding:0!important;display:inline-grid!important;place-items:center}
-.rtbh-icon-btn svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+/* Tombol aksi kartu peer memakai teks (Nonaktifkan / Ubah / Hapus). */
 /* Sel tombol di dalam .lite-form-grid: rata bawah supaya sejajar dengan input
    pada kolom di sebelahnya (tanpa label di atasnya). */
 [data-page^="rtbh-"] .field-action{display:flex;align-items:flex-end}
