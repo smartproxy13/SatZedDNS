@@ -1,7 +1,7 @@
-"""Satu sumber kredensial database & secret key untuk app.py / core.py / crawler.py.
+"""Satu sumber kredensial database untuk app.py / core.py / crawler.py.
 
-Nilai bisa dioverride lewat environment (docker-compose `.env` / os.environ).
-Default = nilai lama agar container yang sudah jalan tidak berubah perilaku.
+Nilai bisa dioverride lewat environment (/etc/default/rtbh-app di server).
+Default mengarah ke PostgreSQL lokal (127.0.0.1).
 """
 import os
 
@@ -10,6 +10,4 @@ DB_URI = os.environ.get(
     "dbname=rtbh_db user=rtbh_user password=rtbh_pass host=127.0.0.1 port=5432",
 )
 
-SECRET_KEY = os.environ.get("RTBH_SECRET_KEY", "rtbh_v25_whitelist_pro")
 
-ADMIN_USER = os.environ.get("RTBH_ADMIN_USER", "admin")

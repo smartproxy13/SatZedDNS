@@ -5,14 +5,12 @@ langsung `python app.py`) dan schema-nya sudah basi (tanpa updated_at /
 system_logs). Semua pernyataan idempotent — aman dijalankan tiap restart.
 """
 import os
-import secrets
 import sys
 import time
 
 import psycopg2
-from werkzeug.security import generate_password_hash
 
-from db_config import DB_URI, ADMIN_USER
+from db_config import DB_URI
 
 SCHEMA_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "schema.sql")
 
@@ -20,32 +18,6 @@ SCHEMA_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "schema.s
 def _apply_schema(cur):
     with open(SCHEMA_FILE, "r", encoding="utf-8") as fh:
         cur.execute(fh.read())
-
-
-def _admin_password():
-    """Password admin baru: dari env RTBH_ADMIN_PASSWORD, atau acak (sekali cetak)."""
-    return os.environ.get("RTBH_ADMIN_PASSWORD") or secrets.token_urlsafe(12)
-
-
-def _ensure_admin(cur):
-    cur.execute("SELECT 1 FROM users WHERE username = %s", (ADMIN_USER,))
-    if cur.fetchone() is None:
-        pw = _admin_password()
-        cur.execute(
-            "INSERT INTO users (username, password) VALUES (%s, %s)",
-            (ADMIN_USER, generate_password_hash(pw)),
-        )
-        print(f"[schema] user '{ADMIN_USER}' dibuat — password: {pw} (set RTBH_ADMIN_PASSWORD utk fix)")
-        return
-    cur.execute("SELECT password FROM users WHERE username = %s", (ADMIN_USER,))
-    row = cur.fetchone()
-    if not row or not row[0]:
-        pw = _admin_password()
-        cur.execute(
-            "UPDATE users SET password = %s WHERE username = %s",
-            (generate_password_hash(pw), ADMIN_USER),
-        )
-        print(f"[schema] password '{ADMIN_USER}' kosong -> reset ke {pw}")
 
 
 def _dedupe_feeds(cur):
@@ -106,7 +78,6 @@ def ensure_schema(retries=10, delay=3):
                     cur = conn.cursor()
                     _dedupe_feeds(cur)          # SEBELUM index unik dibuat
                     _apply_schema(cur)
-                    _ensure_admin(cur)
                     _backfill_sources(cur)
                     _backfill_feed_version(cur)
                     _cleanup_orphan_sources(cur)

@@ -85,14 +85,6 @@ ALTER TABLE feed_urls ADD COLUMN IF NOT EXISTS last_feed_size INTEGER;
 
 CREATE UNIQUE INDEX IF NOT EXISTS idx_feed_urls_name ON feed_urls (name);
 
-CREATE TABLE IF NOT EXISTS users (
-    id              SERIAL PRIMARY KEY,
-    username        VARCHAR(50) UNIQUE,
-    password        VARCHAR(255),
-    totp_secret     VARCHAR(50),
-    two_fa_enabled  BOOLEAN DEFAULT FALSE
-);
-
 CREATE TABLE IF NOT EXISTS settings (
     key         VARCHAR(50) UNIQUE,
     value       TEXT

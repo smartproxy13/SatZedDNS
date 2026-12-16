@@ -23,16 +23,6 @@ def normalize(value):
     return str(net) if net is not None else None
 
 
-def build_whitelist(values):
-    """Bangun daftar network whitelist dari iterable string prefix."""
-    nets = []
-    for v in values or ():
-        net = parse_net(v)
-        if net is not None:
-            nets.append(net)
-    return nets
-
-
 def is_whitelisted(net, whitelist_nets):
     """True kalau `net` sama dengan atau berada di dalam salah satu whitelist.
 
@@ -52,16 +42,6 @@ def is_whitelisted(net, whitelist_nets):
         except (TypeError, ValueError):
             continue
     return False
-
-
-def whitelist_strings_matching(values, whitelist_nets):
-    """Filter iterable string prefix, kembalikan yang terlindungi whitelist."""
-    protected = []
-    for v in values:
-        net = parse_net(v)
-        if is_whitelisted(net, whitelist_nets):
-            protected.append(str(net) if net is not None else v)
-    return protected
 
 
 def aggregate_prefixes(values):

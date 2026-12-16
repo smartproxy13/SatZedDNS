@@ -8,36 +8,19 @@ Tidak ada Jinja, session, CSRF, upload, atau 2FA di sini — semuanya sudah dipe
 """
 import os
 
-# Harus SEBELUM import psutil supaya psutil membaca /host/proc (bukan /proc container).
-os.environ.setdefault("PROCFS_PATH", "/host/proc")
-
 from datetime import datetime, timedelta
 
 import psutil
 import requests
-from flask import Flask, request
+from flask import Flask
 
-import core
 import crawler
-import iputil
 from db_config import DB_URI
 from schema_init import ensure_schema
 
 app = Flask(__name__)
 
-HEADLESS = os.environ.get("RTBH_HEADLESS", "0") == "1"
 DISABLE_SCHEDULER = os.environ.get("RTBH_DISABLE_SCHEDULER", "0") == "1"
-
-
-@app.before_request
-def _headless_ui_guard():
-    """Mode headless: UI lama sudah tidak ada, hanya /api/* yang dilayani."""
-    if HEADLESS and not request.path.startswith("/api/"):
-        return (
-            "UI RTBH dipindahkan ke dashboard ZetDNS (https://160.22.217.7:9080/#rtbh-overview)",
-            410,
-            {"Content-Type": "text/plain; charset=utf-8"},
-        )
 
 
 # --- DB / CONFIG HELPERS ---

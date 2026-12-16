@@ -700,33 +700,6 @@ def peer_policy():
     return _ok(id=peer_id, synced=synced)
 
 
-@bp.post("/peers/remote-as")
-def peer_remote_as():
-    data = _body()
-    peer_id = data.get("id")
-    try:
-        remote_as = core.parse_local_as(data.get("remote_as"))
-    except ValueError as e:
-        return _bad(e)
-    conn = get_db()
-    cur = conn.cursor()
-    try:
-        cur.execute(
-            "UPDATE bgp_peers SET remote_as=%s WHERE id=%s RETURNING name",
-            (remote_as, peer_id),
-        )
-        row = cur.fetchone()
-        if not row:
-            return _bad("peer tidak ditemukan", 404)
-        conn.commit()
-    finally:
-        cur.close()
-        conn.close()
-    synced = core.sync_bird()
-    write_log("SUCCESS" if synced else "WARNING", "Remote AS", f"{row['name']} -> AS{remote_as}")
-    return _ok(id=peer_id, remote_as=remote_as, synced=synced)
-
-
 @bp.post("/peers/local-as")
 def peer_local_as():
     try:

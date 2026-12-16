@@ -331,17 +331,6 @@ def get_peer_route_counts():
         return {}
 
 
-def get_latency(ip):
-    try:
-        # Debian 12 tidak punya `ping6`; gunakan `ping -6` / `ping -4` (Task 4).
-        cmd = ["ping", "-6" if ':' in ip else "-4", "-c", "1", "-W", "1", ip]
-        output = subprocess.check_output(cmd, stderr=subprocess.STDOUT, timeout=5).decode()
-        match = re.search(r"time=([\d.]+) ms", output)
-        return f"{match.group(1)} ms" if match else "Timeout"
-    except Exception:
-        return "Unreachable"
-
-
 def sync_bird():
     """Tulis ulang konfigurasi BIRD secara atomik (tmp + os.replace) dengan
     lock file (flock) supaya sync bersamaan tidak korup (Task 14)."""

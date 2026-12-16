@@ -3,7 +3,7 @@
 #
 #   sudo bash src/scripts/install-rtbh.sh [--source /path/ke/rtbh-app]
 #
-# Yang dipasang: PostgreSQL (db rtbh_db + role rtbh_user/rtbh_ro), BIRD 2
+# Yang dipasang: PostgreSQL (db rtbh_db + role rtbh_user), BIRD 2
 # (unit rtbh-bird), worker API v1 + scheduler (unit rtbh-app, gunicorn :5000).
 #
 # PENTING: script ini TIDAK menyentuh unbound. Dashboard dnstrust-admin-lite
@@ -46,9 +46,7 @@ if [ -z "$HOST_IP" ]; then
     echo "IP host tidak terdeteksi" >&2
     exit 1
 fi
-PROBE_HOST=$(ip -4 route show default 2>/dev/null | awk '{print $3; exit}')
-PROBE_HOST=${PROBE_HOST:-$HOST_IP}
-echo "==> Host IP: $HOST_IP (probe latency: $PROBE_HOST)"
+echo "==> Host IP: $HOST_IP"
 
 guard_dns() {
     if command -v unbound-control >/dev/null 2>&1 && systemctl is-active --quiet dnstrust-unbound; then
@@ -69,18 +67,11 @@ echo "==> 2/8 Kredensial + database"
 install -m 0600 /dev/null "$ENV_FILE"
 if ! grep -q '^RTBH_API_TOKEN=' "$ENV_FILE" 2>/dev/null; then
     DB_PASS=$(openssl rand -hex 16)
-    RO_PASS=$(openssl rand -hex 16)
     API_TOKEN=$(openssl rand -hex 32)
-    SECRET_KEY=$(openssl rand -base64 32 | tr -d '\n')
     cat > "$ENV_FILE" <<EOF
 RTBH_DB_URI="dbname=rtbh_db user=rtbh_user password=$DB_PASS host=127.0.0.1 port=5432"
-RTBH_RO_DSN="host=127.0.0.1 port=5432 dbname=rtbh_db user=rtbh_ro password=$RO_PASS sslmode=disable"
-RTBH_SECRET_KEY="$SECRET_KEY"
 RTBH_API_TOKEN="$API_TOKEN"
-RTBH_ADMIN_USER=admin
-RTBH_HEADLESS=1
 RTBH_DISABLE_SCHEDULER=0
-RTBH_PROBE_HOST=$PROBE_HOST
 RTBH_PEER_INGEST_ENABLE=1
 RTBH_PEER_INGEST_INTERVAL=60
 RTBH_PEER_INGEST_MAX=300000
@@ -93,15 +84,11 @@ fi
 chmod 0600 "$ENV_FILE"
 set -a; . "$ENV_FILE"; set +a
 DB_PASS=$(printf '%s' "$RTBH_DB_URI" | sed -n 's/.*password=\([^ ]*\).*/\1/p')
-RO_PASS=$(printf '%s' "$RTBH_RO_DSN" | sed -n 's/.*password=\([^ ]*\).*/\1/p')
 
-su - postgres -c "psql -v ON_ERROR_STOP=1 -v pw='$DB_PASS' -v ro='$RO_PASS' <<'SQL'
+su - postgres -c "psql -v ON_ERROR_STOP=1 -v pw='$DB_PASS' <<'SQL'
 SELECT format('CREATE ROLE rtbh_user LOGIN PASSWORD %L', :'pw')
   WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='rtbh_user')\gexec
 SELECT format('ALTER ROLE rtbh_user LOGIN PASSWORD %L', :'pw')\gexec
-SELECT format('CREATE ROLE rtbh_ro LOGIN PASSWORD %L', :'ro')
-  WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='rtbh_ro')\gexec
-SELECT format('ALTER ROLE rtbh_ro LOGIN PASSWORD %L', :'ro')\gexec
 SQL" >/dev/null
 FRESH_DB=0
 if su - postgres -c "psql -tAc \"SELECT 1 FROM pg_database WHERE datname='rtbh_db'\"" | grep -q 1; then
@@ -111,7 +98,6 @@ else
     FRESH_DB=1
     echo "    database rtbh_db dibuat baru (tanpa peer/feed bawaan)"
 fi
-su - postgres -c "psql -d rtbh_db -q -c 'GRANT CONNECT ON DATABASE rtbh_db TO rtbh_ro; REVOKE ALL ON SCHEMA public FROM rtbh_ro; GRANT USAGE ON SCHEMA public TO rtbh_ro; GRANT SELECT ON ALL TABLES IN SCHEMA public TO rtbh_ro; ALTER DEFAULT PRIVILEGES FOR ROLE rtbh_user IN SCHEMA public GRANT SELECT ON TABLES TO rtbh_ro'"
 
 echo "==> 3/8 Batasi memori PostgreSQL (lindungi unbound)"
 install -d -m 0755 /etc/postgresql/17/main/conf.d
