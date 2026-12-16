@@ -263,6 +263,9 @@ input:focus,select:focus,textarea:focus{border-color:var(--accent);box-shadow:0 
    pada kolom di sebelahnya (tanpa label di atasnya). */
 [data-page^="rtbh-"] .field-action{display:flex;align-items:flex-end}
 [data-page^="rtbh-"] .field-action .button{width:100%}
+/* Dua tombol (Reset + Simpan) dalam satu sel grid: bagi rata, bukan 100% masing-masing. */
+[data-page^="rtbh-"] .field-action .button-row{display:flex;gap:8px;width:100%}
+[data-page^="rtbh-"] .field-action .button-row .button{flex:1 1 0;width:auto}
 /* Status sesi RTBH peers: satu kartu per peer BGP (2 kolom -> 2 atas 2 bawah). */
 [data-page="rtbh-peers"] .rtbh-peer-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;padding:16px 18px}
 @media(max-width:900px){[data-page="rtbh-peers"] .rtbh-peer-grid{grid-template-columns:1fr}}
