@@ -282,6 +282,9 @@
     const healthy=!!sample && sample.unbound_up && Date.now()/1000-sample.at<180;
     badge.className=`health-badge ${healthy?'ok':'danger'}`; badge.querySelector('span').textContent=healthy?'Operational':'Needs attention';
     sidebar?.classList.toggle('online',healthy); setText('sidebarStatus',healthy?'Resolver + RTBH operational':'Resolver + RTBH attention');
+    // Status Unbound di kartu "Restart resolver" (halaman Operations).
+    const opUnbound=document.getElementById('opUnboundStatus');
+    if(opUnbound){const up=!!sample&&!!sample.unbound_up;opUnbound.innerHTML=`<span class="lite-dot ${up?'ok':'bad'}"></span>Unbound ${up?'operational':'tidak aktif'}${up?` · uptime ${humanUptime(sample.uptime_seconds||0)}`:''}`;}
     if (!sample) return;
     setText('statsAt',new Date(sample.at*1000).toLocaleString('id-ID')); setText('statsHealth',sample.unbound_up?'Operational':'Offline');
     setText('statsUpdateAge',age(sample.update_age)); setText('statsVersion',`v${data.version||'—'}`); renderStats(sample); renderSyncSchedule(sample); updateOverview();

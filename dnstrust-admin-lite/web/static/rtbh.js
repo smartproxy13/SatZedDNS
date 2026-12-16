@@ -510,6 +510,15 @@
         $('rtbhBirdInfo').textContent = ringkas;
         $('rtbhBirdInfo').title = ringkas;
       }
+      // Status BIRD ringkas di kartu "Sinkronisasi BIRD".
+      const birdStatus = $('opBirdStatus');
+      if (birdStatus) {
+        const states = Object.entries((health.bird || {}).protocols || {});
+        const established = states.filter(([, info]) => String(info.state).toLowerCase() === 'established').length;
+        const ok = !!(health.db || {}).ok;
+        birdStatus.innerHTML = `<span class="lite-dot ${established && ok ? 'ok' : 'warn'}"></span>` +
+          `BIRD ${established}/${states.length} peer established · konfigurasi ${ok ? 'sinkron' : 'perlu dicek'}`;
+      }
     }
   }
 

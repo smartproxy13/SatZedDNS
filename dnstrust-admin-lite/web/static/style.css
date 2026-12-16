@@ -232,3 +232,5 @@ input:focus,select:focus,textarea:focus{border-color:var(--accent);box-shadow:0 
 [data-page="logs"] .settings-card>.table-scroll{margin-top:14px;border-top:1px solid var(--border)}
 [data-page^="rtbh-"] .settings-card>footer,
 [data-page="logs"] .settings-card>footer{border-top:1px solid var(--border)}
+/* Status ringkas di kartu operasi (Unbound / BIRD) */
+.operation-status{margin:10px 0 0!important;font-size:11px;line-height:1.45;color:var(--muted);display:flex;align-items:center;gap:6px;flex-wrap:wrap}
