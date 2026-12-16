@@ -239,11 +239,12 @@
   // ------------------------------------------------------------------ feeds
   function feedRow(feed) {
     const interval = feed.sync_interval == null ? '<em>global</em>' : `${feed.sync_interval} mnt`;
+    const nextRun = feed.next_run_at ? `<br><small class="rtbh-next-run">next ${feed.next_run_at.slice(11, 19)}</small>` : '';
     const status = statusCell(feedKind(feed), feed.enabled ? (feed.last_status || 'AKTIF') : 'BYPASS');
     const last = feed.last_sync_at ? feed.last_sync_at.replace('T', ' ') : '—';
     return `<tr>
       <td><strong>${esc(feed.name)}</strong></td><td>${esc(feed.version)}</td><td>${num(feed.blocks)}</td>
-      <td>${interval}</td><td>${status}</td><td>${esc(last)}</td>
+      <td>${interval}${nextRun}</td><td>${status}</td><td>${esc(last)}</td>
       <td class="lite-actions">
         <button class="button subtle" type="button" data-rtbh-feed-edit="${feed.id}">Ubah</button>
         <button class="button subtle" type="button" data-rtbh-feed-sync="${esc(feed.name)}">Sync</button>

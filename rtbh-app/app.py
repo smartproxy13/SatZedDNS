@@ -199,6 +199,33 @@ def register_feed_jobs():
         print(f"[scheduler] feed '{r['name']}' -> tiap {r['sync_interval']} menit")
 
 
+def ensure_feed_jobs():
+    """Pastikan setiap feed ber-interval punya job. Self-heal bila job hilang
+    (mis. setelah exception scheduler atau perubahan manual di DB)."""
+    try:
+        conn = get_db()
+        cur = conn.cursor()
+        cur.execute("SELECT id, name, sync_interval, enabled FROM feed_urls WHERE sync_interval > 0")
+        rows = cur.fetchall()
+        cur.close()
+        conn.close()
+    except Exception as e:
+        print(f"[scheduler] watchdog gagal baca feed: {e}")
+        return
+    ada = {job.id for job in scheduler.get_jobs()} if scheduler.running else set()
+    for row in rows:
+        job_id = f"feed_sync_{row['id']}"
+        kalau_aktif = bool(row["enabled"]) and int(row["sync_interval"]) > 0
+        if kalau_aktif and job_id not in ada:
+            _apply_feed_job(row["id"], row["name"], row["sync_interval"], True, start_delay=20)
+            print(f"[scheduler] watchdog: job {job_id} ({row['name']}) dipulihkan")
+        elif not kalau_aktif and job_id in ada:
+            try:
+                scheduler.remove_job(job_id)
+            except Exception:
+                pass
+
+
 def _asn_prefixes(asn):
     """Ambil daftar prefix yang diumumkan sebuah ASN dari RIPEstat (gratis, no auth)."""
     url = f"https://stat.ripe.net/data/announced-prefixes/data.json?resource=AS{asn}"
@@ -393,6 +420,17 @@ if not DISABLE_SCHEDULER:
         misfire_grace_time=600,
     )
     print(f"[scheduler] snapshot statistik tiap {STATS_INTERVAL} detik (retensi {STATS_RETENTION_DAYS} hari)")
+
+    scheduler.add_job(
+        func=ensure_feed_jobs,
+        trigger="interval",
+        minutes=1,
+        id="feed_watchdog_job",
+        coalesce=True,
+        max_instances=1,
+        misfire_grace_time=300,
+    )
+    print("[scheduler] watchdog jadwal feed tiap 1 menit")
     scheduler.start()
 else:
     print("[scheduler] dinonaktifkan (RTBH_DISABLE_SCHEDULER=1)")

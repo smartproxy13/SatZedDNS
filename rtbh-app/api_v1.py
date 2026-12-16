@@ -1018,6 +1018,18 @@ def feeds_list():
     finally:
         cur.close()
         conn.close()
+    # Jadwal berikutnya per feed: bukti cepat bahwa job APScheduler benar-benar
+    # terdaftar (bukan hanya nilai interval di DB).
+    try:
+        from app import scheduler
+
+        jobs = {job.id: job for job in scheduler.get_jobs()}
+    except Exception:
+        jobs = {}
+    for row in rows:
+        job = jobs.get(f"feed_sync_{row['id']}")
+        nxt = getattr(job, "next_run_time", None) if job else None
+        row["next_run_at"] = nxt.isoformat(timespec="seconds") if nxt else None
     return jsonify({"items": rows, "global_interval": cfg.get("sync_interval"), "sync": dict(_sync_state)})
 
 
