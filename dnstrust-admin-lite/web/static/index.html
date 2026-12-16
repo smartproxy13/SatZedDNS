@@ -406,27 +406,14 @@
         </section>
 
         <section class="page-view" data-page="operations">
-          <div class="page-header"><div><span class="overline">Control plane</span><h1>Operations</h1><p>Run guarded maintenance tasks against the active resolver.</p></div></div>
-          <div class="operation-grid"><article class="operation-card"><span class="operation-symbol">↻</span><div><h2>Refresh blacklist</h2><p>Fetch, validate, build, and atomically activate the latest domains_isp source.</p></div><button class="button secondary" data-action="update_blacklist" type="button">Run refresh</button></article><article class="operation-card"><span class="operation-symbol">⟲</span><div><h2>Flush cache DNS</h2><p>Muat ulang konfigurasi dan kosongkan cache resolver tanpa restart. Query berikutnya resolve ulang dari upstream.</p></div><button class="button secondary" data-action="flush_cache" type="button">Flush cache</button></article><article class="operation-card critical"><span class="operation-symbol">⟳</span><div><h2>Restart resolver</h2><p>Validate the complete Unbound configuration, then restart the DNS service.</p></div><button class="button danger" data-action="restart_unbound" type="button">Restart Unbound</button></article><article class="operation-card"><span class="operation-symbol">≡</span><div><h2>Review activity</h2><p>Inspect recent configuration changes and maintenance outcomes.</p></div><a class="button subtle" href="#logs">Buka log</a></article></div>
-          <div class="page-header" style="margin-top:1.75rem"><div><span class="overline">RTBH</span><h2 style="margin:0;font-size:1.15rem">Konfigurasi RTBH</h2><p>Jadwal default feed dan sinkronisasi konfigurasi BIRD. Local AS diatur di halaman RTBH peers.</p></div><span id="rtbhSetStatus" class="form-status">—</span></div>
-          <div class="operation-grid">
-            <article class="settings-card">
-              <header><span class="setting-icon">◷</span><div><h2>Jadwal default</h2><p>Dipakai feed yang kolom interval-nya kosong. Feed dengan interval sendiri tidak terpengaruh; perubahan langsung menjadwal ulang job.</p></div><div class="lite-actions"><button class="button primary" type="submit" form="rtbhSetForm">Simpan settings</button></div></header>
-              <form id="rtbhSetForm">
-                <div class="lite-form-grid">
-                  <div class="field"><label for="rtbhSetInterval">Interval global (jam)</label><input id="rtbhSetInterval" type="number" min="1" max="168" required></div>
-                </div>
-                <footer><span>Local AS BIRD diatur di halaman RTBH peers.</span></footer>
-              </form>
-            </article>
-            <article class="settings-card">
-              <header><span class="setting-icon">⇅</span><div><h2>Sinkronisasi BIRD</h2><p>Tulis ulang <code>prefix4.conf</code>, <code>prefix6.conf</code>, <code>peers.conf</code> lalu jalankan <code>birdc configure</code>. Aman kapan pun; penulisan atomik.</p></div><div class="lite-actions"><button id="rtbhBirdSync" class="button secondary" type="button">Sync BIRD sekarang</button></div></header>
-              <footer><span>Penulisan file atomik; konfigurasi tidak valid ditolak BIRD.</span></footer>
-            </article>
-            <article class="settings-card">
-              <header><span class="setting-icon">◉</span><div><h2>Status BIRD</h2><p>Ringkasan isi database dan state tiap sesi BGP setelah sinkronisasi terakhir.</p></div></header>
-              <div class="lite-note" id="rtbhBirdInfo">Memuat status konfigurasi…</div>
-            </article>
+          <div class="page-header"><div><span class="overline">Control plane</span><h1>Operations</h1><p>Enam aksi operasional: tiga di atas, tiga di bawah — resolver, log, dan sinkronisasi RTBH/BIRD.</p></div></div>
+          <div class="operation-grid six">
+            <article class="operation-card"><span class="operation-symbol">↻</span><div><h2>Refresh blacklist</h2><p>Fetch, validate, build, and atomically activate the latest domains_isp source.</p></div><button class="button secondary" data-action="update_blacklist" type="button">Run refresh</button></article>
+            <article class="operation-card"><span class="operation-symbol">⟲</span><div><h2>Flush cache DNS</h2><p>Muat ulang konfigurasi dan kosongkan cache resolver tanpa restart.</p></div><button class="button secondary" data-action="flush_cache" type="button">Flush cache</button></article>
+            <article class="operation-card critical"><span class="operation-symbol">⟳</span><div><h2>Restart resolver</h2><p>Validasi konfigurasi Unbound, lalu restart layanan DNS.</p></div><button class="button danger" data-action="restart_unbound" type="button">Restart Unbound</button></article>
+            <article class="operation-card"><span class="operation-symbol">≡</span><div><h2>Review activity</h2><p>Lihat perubahan konfigurasi dan hasil maintenance.</p></div><a class="button subtle" href="#logs">Buka log</a></article>
+            <article class="operation-card"><span class="operation-symbol">◷</span><div><h2>Jadwal RTBH</h2><p>Interval global feed tanpa jadwal sendiri (jam).</p><form id="rtbhSetForm"><input id="rtbhSetInterval" type="number" min="1" max="168" required aria-label="Interval global (jam)" placeholder="24"></form></div><button class="button primary" type="submit" form="rtbhSetForm">Simpan</button></article>
+            <article class="operation-card"><span class="operation-symbol">⇅</span><div><h2>Sinkronisasi BIRD</h2><p>Tulis ulang <code>prefix*.conf</code> + <code>peers.conf</code> lalu <code>birdc configure</code>.</p><p id="rtbhBirdInfo" class="operation-info">Memuat status…</p></div><button id="rtbhBirdSync" class="button secondary" type="button">Sync BIRD</button></article>
           </div>
         </section>
 
