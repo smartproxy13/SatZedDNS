@@ -235,7 +235,9 @@ def sync(apply=True):
                     added, deleted = crawler.apply_prefix_set(cur, MERGE_SOURCE, union)
                     result["added"] += added
                     result["deleted"] += deleted
-                    result["relabeled"] = _relabel(cur, MERGE_SOURCE)
+                    # Label disamakan hanya saat ada perubahan; kalau tidak, UPDATE
+                    # 102k baris tiap 60 detik = beban sia-sia yang memblokir API.
+                    result["relabeled"] = _relabel(cur, MERGE_SOURCE) if (added or deleted) else 0
                     changed += added + deleted
         else:
             for source in sorted(collected):

@@ -239,6 +239,24 @@ def blacklist_clear():
     return _ok(deleted=before, synced=synced)
 
 
+def _purge_whitelisted(cur, nets):
+    """Cabut blackhole yang tercakup `nets` + bersihkan relasi sumber yatim.
+
+    Dijalankan per-net supaya memakai index GiST `idx_blackholes_prefix_gist`.
+    Versi join containment penuh (164k baris x N net) butuh 15-25 detik, menahan
+    transaksi dan menghabiskan thread gunicorn (penyebab menu RTBH macet "Memuat").
+    """
+    removed = 0
+    for net in nets:
+        cur.execute("DELETE FROM blackholes WHERE prefix::cidr <<= %s::cidr", (str(net),))
+        removed += cur.rowcount
+    cur.execute(
+        "DELETE FROM blackhole_sources s WHERE NOT EXISTS"
+        " (SELECT 1 FROM blackholes b WHERE b.prefix = s.prefix)"
+    )
+    return removed
+
+
 # --- WHITELIST ---
 @bp.post("/whitelist/add")
 def whitelist_add():
@@ -262,23 +280,7 @@ def whitelist_add():
             )
             added += cur.rowcount
         # Containment: cabut blok yang berada di dalam whitelist baru (termasuk feed-sourced).
-        cur.execute(
-            """
-            DELETE FROM blackhole_sources s
-             USING whitelist w, (SELECT unnest(%s::text[]) AS p) t
-             WHERE w.prefix = t.p AND s.prefix::cidr <<= w.prefix::cidr
-            """,
-            (nets,),
-        )
-        cur.execute(
-            """
-            DELETE FROM blackholes b
-             USING whitelist w, (SELECT unnest(%s::text[]) AS p) t
-             WHERE w.prefix = t.p AND b.prefix::cidr <<= w.prefix::cidr
-            """,
-            (nets,),
-        )
-        removed = cur.rowcount
+        removed = _purge_whitelisted(cur, nets)
         conn.commit()
     finally:
         cur.close()
@@ -330,6 +332,11 @@ def whitelist_asn_add():
     conn = get_db()
     cur = conn.cursor()
     try:
+        # Klik ganda / request paralel untuk ASN yang sama: yang kedua langsung
+        # ditolak (409) daripada menunggu row lock sampai menahan thread gunicorn.
+        cur.execute("SELECT pg_try_advisory_xact_lock(hashtext(%s)) AS got", (f"asn:{asn}",))
+        if not cur.fetchone()["got"]:
+            return _bad(f"AS{asn} sedang diproses permintaan lain — tunggu sebentar", 409)
         cur.execute(
             "INSERT INTO whitelist_asn (asn, note) VALUES (%s, %s)"
             " ON CONFLICT (asn) DO UPDATE SET note = EXCLUDED.note",
@@ -343,14 +350,7 @@ def whitelist_asn_add():
                 (f"ASN {asn}", prefixes[i:i + 5000]),
             )
             added += cur.rowcount
-        cur.execute(
-            """
-            DELETE FROM blackhole_sources s
-             USING whitelist w WHERE s.prefix::cidr <<= w.prefix::cidr
-            """
-        )
-        cur.execute("DELETE FROM blackholes b USING whitelist w WHERE b.prefix::cidr <<= w.prefix::cidr")
-        removed = cur.rowcount
+        removed = _purge_whitelisted(cur, prefixes)
         conn.commit()
     finally:
         cur.close()

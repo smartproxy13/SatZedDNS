@@ -41,6 +41,10 @@ CREATE INDEX IF NOT EXISTS idx_blackholes_updated ON blackholes (updated_at);
 -- GiST di whitelist: percepat trigger containment (NEW <<= whitelist.prefix) saat
 -- whitelist membesar (ribuan prefix ASN). Tabel whitelist jarang ditulis -> aman.
 CREATE INDEX IF NOT EXISTS idx_whitelist_prefix_gist ON whitelist USING gist ((prefix::cidr) inet_ops);
+-- GiST di blackholes: dipakai saat mencabut blok yang tercakup whitelist
+-- (per-net <<=). Tanpa index ini, satu request whitelist ASN memakan 15-25 detik
+-- dan menahan transaksi sampai thread gunicorn habis (menu RTBH macet "Memuat").
+CREATE INDEX IF NOT EXISTS idx_blackholes_prefix_gist ON blackholes USING gist ((prefix::cidr) inet_ops);
 
 CREATE TABLE IF NOT EXISTS bgp_peers (
     id          SERIAL PRIMARY KEY,

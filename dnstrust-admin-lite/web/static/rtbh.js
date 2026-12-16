@@ -644,6 +644,10 @@
     // whitelist
     $('rtbhWlForm')?.addEventListener('submit', async (event) => {
       event.preventDefault();
+      const wlButton = event.submitter || $('rtbhWlForm').querySelector('button[type="submit"]');
+      if (wlButton?.disabled) return;
+      const wlLabel = wlButton?.textContent;
+      if (wlButton) { wlButton.disabled = true; wlButton.textContent = 'Menyimpan…'; }
       try {
         const result = await api('whitelist/add', {
           method: 'POST',
@@ -653,9 +657,16 @@
         $('rtbhWlPrefixes').value = '';
         await loadWhitelist();
       } catch (error) { toast(error.message, true); }
+      finally { if (wlButton) { wlButton.disabled = false; wlButton.textContent = wlLabel; } }
     });
     $('rtbhWlAsnForm')?.addEventListener('submit', async (event) => {
       event.preventDefault();
+      // Kunci tombol selama request: klik ganda sebelumnya membuat request paralel
+      // untuk ASN yang sama saling menunggu lock sampai API penuh.
+      const button = event.submitter || $('rtbhWlAsnForm').querySelector('button[type="submit"]');
+      if (button?.disabled) return;
+      const label = button?.textContent;
+      if (button) { button.disabled = true; button.textContent = 'Mengambil…'; }
       try {
         const result = await api('whitelist/asn/add', {
           method: 'POST',
@@ -669,6 +680,7 @@
         $('rtbhWlAsn').value = '';
         await loadWhitelist();
       } catch (error) { toast(error.message, true); }
+      finally { if (button) { button.disabled = false; button.textContent = label; } }
     });
     $('rtbhWlSearch')?.addEventListener('input', debounce(() => {
       state.whitelist.q = $('rtbhWlSearch').value.trim();

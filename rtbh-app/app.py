@@ -28,7 +28,13 @@ def get_db():
     import psycopg2
     import psycopg2.extras
 
-    return psycopg2.connect(DB_URI, cursor_factory=psycopg2.extras.DictCursor)
+    # lock_timeout mencegah request API menggantung tanpa batas saat ada transaksi
+    # lain memegang lock (mis. whitelist ASN besar); statement_timeout batas atas.
+    return psycopg2.connect(
+        DB_URI,
+        cursor_factory=psycopg2.extras.DictCursor,
+        options="-c lock_timeout=5000 -c statement_timeout=180000",
+    )
 
 
 def get_conf():
