@@ -40,14 +40,13 @@
           <a href="#rtbh-feeds" data-nav="rtbh-feeds"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v4H4zM4 12h16v4H4zM4 19h10"/></svg><span>RTBH feeds</span></a>
           <a href="#rtbh-whitelist" data-nav="rtbh-whitelist"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 20 6v6c0 5-3.4 8-8 10-4.6-2-8-5-8-10V6z"/><path d="m8.5 12 2.4 2.4L16 9.6"/></svg><span>RTBH whitelist</span></a>
           <a href="#rtbh-peers" data-nav="rtbh-peers"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="12" r="3"/><circle cx="18" cy="6" r="3"/><circle cx="18" cy="18" r="3"/><path d="m9 11 6-4M9 13l6 4"/></svg><span>RTBH peers</span></a>
-          <a href="#rtbh-logs" data-nav="rtbh-logs"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h10l4 4v12H5z"/><path d="M8 12h8M8 16h5M15 4v5h4"/></svg><span>RTBH logs</span></a>
+          <a href="#logs" data-nav="logs"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h10l4 4v12H5z"/><path d="M8 12h8M8 16h5M15 4v5h4"/></svg><span>Logs</span></a>
           <a href="#rtbh-settings" data-nav="rtbh-settings"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg><span>RTBH settings</span></a>
         </div>
         <div class="nav-group">
           <p>Operate</p>
           <a href="#domain-test" data-nav="domain-test"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg><span>DNS inspector</span></a>
           <a href="#operations" data-nav="operations"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1-2.8 2.8-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.6v.2h-4V21a1.7 1.7 0 0 0-1-1.6 1.7 1.7 0 0 0-1.9.3l-.1.1L4.2 17l.1-.1a1.7 1.7 0 0 0 .3-1.9A1.7 1.7 0 0 0 3 14H2.8v-4H3a1.7 1.7 0 0 0 1.6-1 1.7 1.7 0 0 0-.3-1.9L4.2 7 7 4.2l.1.1A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1-1.6v-.2h4V3a1.7 1.7 0 0 0 1 1.6 1.7 1.7 0 0 0 1.9-.3l.1-.1L19.8 7l-.1.1a1.7 1.7 0 0 0-.3 1.9 1.7 1.7 0 0 0 1.6 1h.2v4H21a1.7 1.7 0 0 0-1.6 1Z"/></svg><span>Operations</span></a>
-          <a href="#activity" data-nav="activity"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4" cy="6" r="1"/><circle cx="4" cy="12" r="1"/><circle cx="4" cy="18" r="1"/></svg><span>Activity log</span></a>
         </div>
         <div class="nav-group">
           <p>Account</p>
@@ -394,15 +393,16 @@
           </div>
         </section>
 
-        <section class="page-view" data-page="rtbh-logs">
-          <div class="page-header"><div><span class="overline">Audit</span><h1>RTBH logs</h1><p>Catatan tarikan feed, perubahan whitelist, dan sinkronisasi BIRD.</p></div><div class="lite-actions"><button id="rtbhLogsRefresh" class="button secondary" type="button">Refresh</button><button id="rtbhLogClear" class="button danger" type="button">Bersihkan log</button></div></div>
+        <section class="page-view" data-page="logs">
+          <div class="page-header"><div><span class="overline">Audit</span><h1>Logs</h1><p>Satu tampilan: log mitigasi RTBH dan log DNS/control-plane dashboard.</p></div><div class="lite-actions"><button id="logRefresh" class="button secondary" type="button">Refresh</button><button id="logClearRtbh" class="button danger" type="button">Bersihkan log RTBH</button></div></div>
           <article class="settings-card">
             <div class="lite-form-grid">
-              <div class="field"><label for="rtbhLogSearch">Cari aksi / pesan</label><input id="rtbhLogSearch" type="search" placeholder="Sync Feed"></div>
-              <div class="field"><label for="rtbhLogLevel">Level</label><select id="rtbhLogLevel"><option value="ALL">Semua</option><option value="SUCCESS">SUCCESS</option><option value="WARNING">WARNING</option><option value="ERROR">ERROR</option></select></div>
+              <div class="field"><label for="logSource">Sumber</label><p>RTBH = feed, whitelist, BIRD. DNS = aksi dashboard &amp; systemd.</p><select id="logSource"><option value="all">Semua</option><option value="rtbh">RTBH</option><option value="dns">DNS</option></select></div>
+              <div class="field"><label for="logLevel">Level</label><p>DNS memakai status aksi (SUCCESS/ERROR/RUNNING).</p><select id="logLevel"><option value="ALL">Semua</option><option value="SUCCESS">SUCCESS</option><option value="WARNING">WARNING</option><option value="ERROR">ERROR</option><option value="INFO">INFO</option></select></div>
+              <div class="field"><label for="logSearch">Cari aksi / pesan</label><input id="logSearch" type="search" placeholder="Sync Feed, restart_unbound…"></div>
             </div>
-            <div class="table-scroll"><table class="metrics-table lite-table"><thead><tr><th>Waktu</th><th>Level</th><th>Aksi</th><th>Pesan</th></tr></thead><tbody id="rtbhLogRows"><tr><td colspan="4">Memuat…</td></tr></tbody></table></div>
-            <footer><span id="rtbhLogPageInfo">—</span><div class="lite-actions"><button id="rtbhLogPrev" class="button subtle" type="button">‹ Sebelumnya</button><button id="rtbhLogNext" class="button subtle" type="button">Berikutnya ›</button></div></footer>
+            <div class="table-scroll"><table class="metrics-table lite-table"><thead><tr><th>Waktu</th><th>Sumber</th><th>Level</th><th>Aksi</th><th>Detail</th></tr></thead><tbody id="logRows"><tr><td colspan="5">Memuat…</td></tr></tbody></table></div>
+            <footer><span id="logPageInfo">—</span><div class="lite-actions"><button id="logPrev" class="button subtle" type="button">‹ Sebelumnya</button><button id="logNext" class="button subtle" type="button">Berikutnya ›</button></div></footer>
           </article>
         </section>
 
@@ -428,7 +428,7 @@
 
         <section class="page-view" data-page="operations">
           <div class="page-header"><div><span class="overline">Control plane</span><h1>Operations</h1><p>Run guarded maintenance tasks against the active resolver.</p></div></div>
-          <div class="operation-grid"><article class="operation-card"><span class="operation-symbol">↻</span><div><h2>Refresh blacklist</h2><p>Fetch, validate, build, and atomically activate the latest domains_isp source.</p></div><button class="button secondary" data-action="update_blacklist" type="button">Run refresh</button></article><article class="operation-card"><span class="operation-symbol">⟲</span><div><h2>Flush cache DNS</h2><p>Muat ulang konfigurasi dan kosongkan cache resolver tanpa restart. Query berikutnya resolve ulang dari upstream.</p></div><button class="button secondary" data-action="flush_cache" type="button">Flush cache</button></article><article class="operation-card critical"><span class="operation-symbol">⟳</span><div><h2>Restart resolver</h2><p>Validate the complete Unbound configuration, then restart the DNS service.</p></div><button class="button danger" data-action="restart_unbound" type="button">Restart Unbound</button></article><article class="operation-card"><span class="operation-symbol">≡</span><div><h2>Review activity</h2><p>Inspect recent configuration changes and maintenance outcomes.</p></div><a class="button subtle" href="#activity">Open activity log</a></article></div>
+          <div class="operation-grid"><article class="operation-card"><span class="operation-symbol">↻</span><div><h2>Refresh blacklist</h2><p>Fetch, validate, build, and atomically activate the latest domains_isp source.</p></div><button class="button secondary" data-action="update_blacklist" type="button">Run refresh</button></article><article class="operation-card"><span class="operation-symbol">⟲</span><div><h2>Flush cache DNS</h2><p>Muat ulang konfigurasi dan kosongkan cache resolver tanpa restart. Query berikutnya resolve ulang dari upstream.</p></div><button class="button secondary" data-action="flush_cache" type="button">Flush cache</button></article><article class="operation-card critical"><span class="operation-symbol">⟳</span><div><h2>Restart resolver</h2><p>Validate the complete Unbound configuration, then restart the DNS service.</p></div><button class="button danger" data-action="restart_unbound" type="button">Restart Unbound</button></article><article class="operation-card"><span class="operation-symbol">≡</span><div><h2>Review activity</h2><p>Inspect recent configuration changes and maintenance outcomes.</p></div><a class="button subtle" href="#logs">Buka log</a></article></div>
         </section>
 
         <section class="page-view" data-page="security">
@@ -436,10 +436,6 @@
           <div class="settings-layout"><article class="settings-card"><header><span class="setting-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3"/></svg></span><div><h2>Change password</h2><p>The new credential is hashed before it enters the privileged worker queue.</p></div></header><form id="passwordForm"><div class="password-fields"><div class="field"><label for="currentPassword">Current password</label><p>Required to authorize this security change.</p><input id="currentPassword" type="password" autocomplete="current-password" maxlength="1024" required></div><div class="field"><label for="newPassword">New password</label><p>Use at least 12 characters and avoid reusing the current password.</p><input id="newPassword" type="password" autocomplete="new-password" minlength="12" maxlength="1024" required></div><div class="field"><label for="confirmPassword">Confirm new password</label><p>Enter the same new password once more.</p><input id="confirmPassword" type="password" autocomplete="new-password" minlength="12" maxlength="1024" required></div></div><div class="security-note"><span class="security-note-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 20 6v6c0 5-3.4 8-8 10-4.6-2-8-5-8-10V6z"/><path d="M12 8v5M12 17h.01"/></svg></span><div><strong>All sessions will be signed out</strong><p>The dashboard service reloads its credential and session key. DNS resolution remains online.</p></div></div><footer><span>The plaintext password is never written to disk or the activity log.</span><button id="changePasswordButton" class="button primary" type="submit">Change password</button></footer></form></article></div>
         </section>
 
-        <section class="page-view" data-page="activity">
-          <div class="page-header"><div><span class="overline">Audit trail</span><h1>Activity log</h1><p>Recent control-plane actions and their completion state.</p></div><button id="refreshActions" class="button secondary" type="button">Refresh log</button></div>
-          <article class="activity-surface"><div id="actionList" class="activity-list"><div class="skeleton-row"></div><div class="skeleton-row"></div></div></article>
-        </section>
       </main>
     </div>
   </div>

@@ -12,7 +12,7 @@
     days: 7,
     blacklist: { page: 1, q: '', reason: '', pages: 1 },
     whitelist: { page: 1, q: '', pages: 1 },
-    logs: { page: 1, level: 'ALL', q: '', pages: 1 },
+    logs: { page: 1, level: 'ALL', q: '', pages: 1, source: 'all', size: 50 },
     bound: false,
     syncPoll: null
   };
@@ -372,20 +372,86 @@
   }
 
   // ------------------------------------------------------------------- logs
+  // Satu halaman untuk dua sumber:
+  //   RTBH -> API v1 /logs (system_logs: feed, whitelist, BIRD)
+  //   DNS  -> /api/actions (aksi dashboard + event systemd)
+  // Penggabungan, filter, dan paginasi dilakukan di klien (RTBH maks 500/permintaan).
   async function loadLogs() {
     const st = state.logs;
-    const query = new URLSearchParams({ page: st.page, per: 50, level: st.level, q: st.q });
-    const data = await api('logs?' + query.toString());
-    st.pages = data.pages || 1;
-    setText('rtbhLogPageInfo', `${num(data.total)} baris · halaman ${data.page}/${data.pages}`);
-    const rows = (data.items || []).map((row) => {
-      const level = String(row.level || '').toUpperCase();
-      const cls = level === 'ERROR' ? 'bad' : (level === 'WARNING' ? 'warn' : 'ok');
-      return `<tr><td>${esc((row.timestamp || '').replace('T', ' '))}</td>` +
-        `<td><span class="lite-dot ${cls}"></span>${esc(level)}</td>` +
-        `<td>${esc(row.action)}</td><td>${esc(row.message)}</td></tr>`;
+    const per = st.size || 50;
+    const source = st.source || 'all';
+    // Waktu dua sumber berbeda format (RTBH: "YYYY-MM-DD HH:MM:SS" lokal,
+    // DNS: RFC3339 UTC) -> jadikan epoch dulu supaya penggabungan urutannya benar.
+    const stamp = (value) => {
+      const parsed = Date.parse(value || '');
+      return Number.isNaN(parsed) ? 0 : parsed;
+    };
+    const show = (ts, fallback) => {
+      if (!ts) return fallback || '—';
+      const d = new Date(ts);
+      const p = (n) => String(n).padStart(2, '0');
+      return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+    };
+    let items = [];
+
+    if (source !== 'dns') {
+      const query = new URLSearchParams({ page: 1, per: 500, level: st.level || 'ALL', q: st.q || '' });
+      const data = await api('logs?' + query.toString());
+      items = items.concat((data.items || []).map((row) => ({
+        ts: stamp(row.timestamp),
+        time: row.timestamp || '',
+        source: 'RTBH',
+        level: String(row.level || '').toUpperCase(),
+        action: row.action || '—',
+        detail: row.message || ''
+      })));
+    }
+
+    if (source !== 'rtbh') {
+      const actions = await fetch('/api/actions', { headers: { Accept: 'application/json' } })
+        .then((response) => (response.ok ? response.json() : []))
+        .catch(() => []);
+      items = items.concat((actions || []).map((row) => {
+        const value = row.finished || row.started || '';
+        return {
+          ts: stamp(value),
+          time: value,
+          source: 'DNS',
+          level: String(row.status || '').toUpperCase(),
+          action: row.action || '—',
+          detail: [row.message, row.detail].filter(Boolean).join(' — '),
+          origin: row.origin || ''
+        };
+      }));
+    }
+
+    if (st.level && st.level !== 'ALL') items = items.filter((row) => row.level === st.level);
+    if (st.q) {
+      const q = st.q.toLowerCase();
+      items = items.filter((row) => `${row.action} ${row.detail}`.toLowerCase().includes(q));
+    }
+    items.sort((a, b) => b.ts - a.ts);
+
+    const pages = Math.max(1, Math.ceil(items.length / per));
+    st.page = Math.min(Math.max(1, st.page || 1), pages);
+    st.pages = pages;
+    const slice = items.slice((st.page - 1) * per, st.page * per);
+
+    const rows = slice.map((row) => {
+      const kind = row.level === 'ERROR' ? 'bad' : (row.level === 'SUCCESS' || row.level === 'OK' ? 'ok' : 'warn');
+      const when = show(row.ts, row.time);
+      const systemd = row.origin === 'system' ? ' <span class="form-status">systemd</span>' : '';
+      return `<tr>
+        <td>${esc(when)}</td>
+        <td><span class="rtbh-chip ${row.source === 'RTBH' ? 'ibgp' : 'ebgp'}">${row.source}</span></td>
+        <td>${statusCell(kind, row.level || '—')}</td>
+        <td>${esc(row.action)}${systemd}</td>
+        <td>${esc(row.detail || '—')}</td></tr>`;
     });
-    $('rtbhLogRows').innerHTML = rows.length ? rows.join('') : '<tr><td colspan="4">Belum ada log.</td></tr>';
+    $('logRows').innerHTML = rows.length ? rows.join('') : '<tr><td colspan="5">Belum ada log untuk filter ini.</td></tr>';
+    setText('logPageInfo', `${num(items.length)} baris · halaman ${st.page}/${pages}`);
+    const clear = $('logClearRtbh');
+    if (clear) clear.disabled = source === 'dns';
   }
 
   // --------------------------------------------------------------- settings
@@ -566,29 +632,34 @@
       } catch (error) { toast(error.message, true); }
     });
 
-    // logs
-    $('rtbhLogsRefresh')?.addEventListener('click', () => loadLogs().catch((error) => toast(error.message, true)));
-    $('rtbhLogSearch')?.addEventListener('input', debounce(() => {
-      state.logs.q = $('rtbhLogSearch').value.trim();
+    // logs (satu halaman, dua sumber)
+    $('logRefresh')?.addEventListener('click', () => loadLogs().catch((error) => toast(error.message, true)));
+    $('logSource')?.addEventListener('change', () => {
+      state.logs.source = $('logSource').value;
+      state.logs.page = 1;
+      loadLogs().catch((error) => toast(error.message, true));
+    });
+    $('logSearch')?.addEventListener('input', debounce(() => {
+      state.logs.q = $('logSearch').value.trim();
       state.logs.page = 1;
       loadLogs().catch((error) => toast(error.message, true));
     }, 400));
-    $('rtbhLogLevel')?.addEventListener('change', () => {
-      state.logs.level = $('rtbhLogLevel').value;
+    $('logLevel')?.addEventListener('change', () => {
+      state.logs.level = $('logLevel').value;
       state.logs.page = 1;
       loadLogs().catch((error) => toast(error.message, true));
     });
-    $('rtbhLogPrev')?.addEventListener('click', () => {
+    $('logPrev')?.addEventListener('click', () => {
       if (state.logs.page > 1) { state.logs.page -= 1; loadLogs().catch((e) => toast(e.message, true)); }
     });
-    $('rtbhLogNext')?.addEventListener('click', () => {
+    $('logNext')?.addEventListener('click', () => {
       if (state.logs.page < state.logs.pages) { state.logs.page += 1; loadLogs().catch((e) => toast(e.message, true)); }
     });
-    $('rtbhLogClear')?.addEventListener('click', async () => {
-      if (!confirm('Hapus seluruh log RTBH?')) return;
+    $('logClearRtbh')?.addEventListener('click', async () => {
+      if (!confirm('Hapus seluruh log RTBH? Log DNS (activity) tidak terpengaruh.')) return;
       try {
         const result = await api('logs/clear', { method: 'POST' });
-        toast(`${result.deleted} baris log dihapus`);
+        toast(`${result.deleted} baris log RTBH dihapus`);
         state.logs.page = 1;
         await loadLogs();
       } catch (error) { toast(error.message, true); }
@@ -682,7 +753,7 @@
     'rtbh-feeds': loadFeeds,
     'rtbh-whitelist': loadWhitelist,
     'rtbh-peers': loadPeers,
-    'rtbh-logs': loadLogs,
+    'logs': loadLogs,
     'rtbh-settings': loadSettings
   };
 
