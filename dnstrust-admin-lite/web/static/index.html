@@ -254,6 +254,10 @@
             <div><span>Prefix dilindungi ASN</span><strong id="rtbhOvWlAsnPrefix">—</strong></div>
             <div><span>Total entri whitelist</span><strong id="rtbhOvWlTotal">—</strong></div>
           </div>
+          <article class="settings-card">
+            <header><span class="setting-icon">◉</span><div><h2>Status BGP peer</h2><p>Seluruh sesi BIRD ke router: tipe iBGP/eBGP, state, uptime, dan jumlah prefix yang diimpor/diekspor.</p></div><div class="lite-actions"><span id="rtbhOvPeerSummary" class="form-status">—</span><button id="rtbhOvPeerRefresh" class="button subtle" type="button">Refresh</button></div></header>
+            <div class="table-scroll"><table class="metrics-table lite-table"><thead><tr><th>Peer</th><th>Neighbor</th><th>Remote AS</th><th>Tipe</th><th>State</th><th>Uptime</th><th>Import</th><th>Export</th></tr></thead><tbody id="rtbhOvPeerRows"><tr><td colspan="8">Memuat…</td></tr></tbody></table></div>
+          </article>
           <div class="observability-toolbar">
             <div><strong>Riwayat jumlah prefix</strong><span>Snapshot worker RTBH per jam</span></div>
             <div class="timeline-controls"><button data-rtbh-days="1">24H</button><button data-rtbh-days="7" class="active">7D</button><button data-rtbh-days="30">30D</button><span></span><button id="rtbhRefreshOverview" class="reset-series" type="button">Refresh</button></div>
@@ -380,7 +384,7 @@
             </article>
             <article class="settings-card">
               <header><span class="setting-icon">◉</span><div><h2>Status sesi</h2><p>Diambil dari <code>birdc show protocols</code>. Mengubah local AS menulis ulang peers.conf.</p></div><div class="lite-actions"><span id="rtbhPeerCount" class="form-status">—</span><button class="button primary" type="submit" form="rtbhLocalAsForm">Simpan local AS</button></div></header>
-              <div class="table-scroll"><table class="metrics-table lite-table"><thead><tr><th>Nama</th><th>Neighbor</th><th>Remote AS</th><th>State</th><th>Uptime</th><th>Import</th><th>Export</th><th>Aksi</th></tr></thead><tbody id="rtbhPeerRows"><tr><td colspan="8">Memuat…</td></tr></tbody></table></div>
+              <div class="table-scroll"><table class="metrics-table lite-table"><thead><tr><th>Nama</th><th>Neighbor</th><th>Remote AS</th><th>Tipe</th><th>State</th><th>Uptime</th><th>Import</th><th>Export</th><th>Aksi</th></tr></thead><tbody id="rtbhPeerRows"><tr><td colspan="9">Memuat…</td></tr></tbody></table></div>
               <form id="rtbhLocalAsForm">
                 <div class="field"><label for="rtbhLocalAs">Local AS (BIRD)</label><p>Dipakai semua peer; disimpan di setting <code>bgp_local_as</code>.</p><input id="rtbhLocalAs" type="number" min="1"></div>
                 <footer><span>Mengubah local AS menulis ulang peers.conf.</span></footer>

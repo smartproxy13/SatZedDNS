@@ -35,6 +35,17 @@
     if (status === 'ERROR') return 'bad';
     return 'warn';
   };
+  // Tipe sesi: iBGP bila remote AS == local AS, selain itu eBGP (dihitung server).
+  const typeChip = (type) => {
+    const isIbgp = String(type || '').toLowerCase() === 'ibgp';
+    return `<span class="rtbh-chip ${isIbgp ? 'ibgp' : 'ebgp'}">${esc(type || 'eBGP')}</span>`;
+  };
+  const peerSummary = (items) => {
+    const established = items.filter((p) => /estab/i.test(p.state || '')).length;
+    const ibgp = items.filter((p) => String(p.type || '').toLowerCase() === 'ibgp').length;
+    const ebgp = items.length - ibgp;
+    return `${established}/${items.length} established · ${ibgp} iBGP · ${ebgp} eBGP`;
+  };
   const esc = (value) => String(value == null ? '' : value).replace(/[&<>"']/g, (ch) => (
     { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]
   ));
@@ -153,8 +164,18 @@
     setText('rtbhKpiSourcesDetail', 'relasi prefix ↔ feed');
     setText('rtbhKpiFeeds', num(stats.feeds_enabled));
     const established = (peers.items || []).filter((p) => /estab/i.test(p.state || '')).length;
-    setText('rtbhKpiPeers', `${established}/${(peers.items || []).length}`);
-    setText('rtbhKpiPeersDetail', established === (peers.items || []).length && established > 0 ? 'semua sesi established' : 'periksa halaman peers');
+    const peerItems = peers.items || [];
+    const ibgpCount = peerItems.filter((p) => String(p.type || '').toLowerCase() === 'ibgp').length;
+    setText('rtbhKpiPeers', `${established}/${peerItems.length}`);
+    setText('rtbhKpiPeersDetail', peerItems.length ? `${ibgpCount} iBGP · ${peerItems.length - ibgpCount} eBGP` : 'belum ada peer');
+    setText('rtbhOvPeerSummary', peerSummary(peerItems));
+    $('rtbhOvPeerRows').innerHTML = peerItems.length
+      ? peerItems.map((p) => `<tr>
+          <td><strong>${esc(p.name)}</strong></td><td>${esc(p.neighbor_ip)}</td><td>${esc(p.remote_as)}</td>
+          <td>${typeChip(p.type)}</td><td>${statusCell(peerKind(p.state), p.state || '—')}</td>
+          <td>${esc(p.since || '—')}</td><td>${num(p.imported)}</td><td>${num(p.exported)}</td>
+        </tr>`).join('')
+      : '<tr><td colspan="8">Belum ada peer.</td></tr>';
     setText('rtbhSnapAt', stats.last_snapshot ? stats.last_snapshot.replace('T', ' ') : 'belum ada snapshot');
 
     // Whitelist: pisahkan entri manual (IP) dari entri hasil whitelist ASN.
@@ -303,13 +324,14 @@
     const data = await api('peers');
     const items = data.items || [];
     setText('rtbhPeerLocalAs', `local AS ${data.local_as || '—'}`);
-    setText('rtbhPeerCount', `${items.filter((p) => /estab/i.test(p.state || '')).length}/${items.length} established`);
+    setText('rtbhPeerCount', peerSummary(items));
     if ($('rtbhLocalAs') && !$('rtbhLocalAs').value) $('rtbhLocalAs').value = data.local_as || '';
 
     const rows = items.map((peer) => {
       const badge = statusCell(peerKind(peer.state), peer.state || '—');
       return `<tr>
         <td><strong>${esc(peer.name)}</strong></td><td>${esc(peer.neighbor_ip)}</td><td>${esc(peer.remote_as)}</td>
+        <td>${typeChip(peer.type)}</td>
         <td>${badge}</td><td>${esc(peer.since || '—')}</td>
         <td>${num(peer.imported)}</td><td>${num(peer.exported)}</td>
         <td class="lite-actions">
@@ -317,7 +339,7 @@
           <button class="button danger" type="button" data-rtbh-peer-del="${peer.id}" data-rtbh-peer-name="${esc(peer.name)}">Hapus</button>
         </td></tr>`;
     });
-    $('rtbhPeerRows').innerHTML = rows.length ? rows.join('') : '<tr><td colspan="8">Belum ada peer.</td></tr>';
+    $('rtbhPeerRows').innerHTML = rows.length ? rows.join('') : '<tr><td colspan="9">Belum ada peer.</td></tr>';
     state.peerCache = items;
   }
 
@@ -389,6 +411,7 @@
       });
     });
     $('rtbhRefreshOverview')?.addEventListener('click', () => loadOverview().catch((error) => toast(error.message, true)));
+    $('rtbhOvPeerRefresh')?.addEventListener('click', () => loadOverview().catch((error) => toast(error.message, true)));
 
     // blacklist
     $('rtbhBlForm')?.addEventListener('submit', async (event) => {
