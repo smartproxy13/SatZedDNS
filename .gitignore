@@ -13,3 +13,6 @@ test/docker/*.log
 
 # Target deploy lokal (host/port VPS) — jangan pernah di-commit
 .deploy.env
+
+# repo RTBH terpisah (punya .git sendiri)
+rtbh-app/

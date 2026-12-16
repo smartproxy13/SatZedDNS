@@ -35,10 +35,14 @@ for path in \
     /etc/systemd/system/dnstrust-admin-collect.service \
     /etc/systemd/system/dnstrust-admin-collect.timer \
     /etc/systemd/system/dnstrust-admin-worker.service \
-    /etc/systemd/system/dnstrust-admin-worker.path; do
+    /etc/systemd/system/dnstrust-admin-worker.path \
+    /etc/default/rtbh-app /opt/rtbh-app /etc/bird \
+    /var/lib/postgresql/17/main/base \
+    /etc/systemd/system/rtbh-app.service \
+    /etc/systemd/system/rtbh-bird.service; do
     if test -e "$path"; then
         dest="$BACKUP/$(printf '%s' "$path" | tr '/' '_')"
-        cp -a "$path" "$dest"
+        cp -a "$path" "$dest" 2>/dev/null || true
     fi
 done
 
@@ -48,7 +52,8 @@ for unit in \
     unbound-blacklist-update.timer unbound-blacklist-update.service \
     unbound-blacklist-manual.service \
     dnstrust-komdigi-sync.timer dnstrust-komdigi-sync.service \
-    dnstrust-alias-resolver.service nftables.service; do
+    dnstrust-alias-resolver.service nftables.service \
+    rtbh-app.service rtbh-bird.service; do
     systemctl disable --now "$unit" 2>/dev/null || true
 done
 

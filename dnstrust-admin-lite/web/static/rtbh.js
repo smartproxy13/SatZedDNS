@@ -1,0 +1,641 @@
+/* RTBH NMS — halaman native dashboard ZetDNS.
+ *
+ * Semua data dibaca/ditulis lewat /api/rtbh/* (proxy Go → API v1 Python di
+ * 127.0.0.1:5000). Dashboard tidak membuka koneksi PostgreSQL sendiri.
+ */
+(() => {
+  'use strict';
+
+  const csrf = document.querySelector('meta[name="csrf-token"]')?.content || '';
+  const fmt = new Intl.NumberFormat('id-ID');
+  const state = {
+    days: 7,
+    blacklist: { page: 1, q: '', reason: '', pages: 1 },
+    whitelist: { page: 1, q: '', pages: 1 },
+    logs: { page: 1, level: 'ALL', q: '', pages: 1 },
+    bound: false,
+    syncPoll: null
+  };
+
+  const $ = (id) => document.getElementById(id);
+  const setText = (id, value) => { const node = $(id); if (node) node.textContent = value == null ? '—' : String(value); };
+  const num = (value) => (value == null || value === '' ? '—' : fmt.format(Number(value)));
+  const esc = (value) => String(value == null ? '' : value).replace(/[&<>"']/g, (ch) => (
+    { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]
+  ));
+
+  function toast(message, isError = false) {
+    const region = $('toastRegion');
+    if (!region) return;
+    const item = document.createElement('div');
+    item.className = `toast${isError ? ' error' : ''}`;
+    item.innerHTML = `<span class="toast-icon">${isError ? '!' : '✓'}</span><span class="toast-message">${esc(message)}</span>`;
+    region.appendChild(item);
+    setTimeout(() => item.remove(), 6000);
+  }
+
+  async function api(path, options = {}) {
+    const headers = Object.assign({ Accept: 'application/json' }, options.headers || {});
+    const method = String(options.method || 'GET').toUpperCase();
+    if (method !== 'GET') headers['X-CSRF-Token'] = csrf;
+    if (options.body) headers['Content-Type'] = 'application/json';
+    const response = await fetch('/api/rtbh/' + path, Object.assign({}, options, { headers }));
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
+    return data;
+  }
+
+  // ---------------------------------------------------------------- overview
+  function drawChart(series) {
+    const canvas = $('rtbhChart');
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    const ratio = window.devicePixelRatio || 1;
+    const width = canvas.clientWidth || 640;
+    // Tinggi ikut ukuran CSS kartu (bukan angka tetap): kalau dipaksa 240 sementara
+    // CSS memberi 270px, label sumbu X di bagian bawah ikut terpotong.
+    const height = canvas.clientHeight || 240;
+    canvas.width = width * ratio;
+    canvas.height = height * ratio;
+    ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+    ctx.clearRect(0, 0, width, height);
+
+    const padLeft = 58, padRight = 12, padTop = 16, padBottom = 26;
+    const plotW = Math.max(10, width - padLeft - padRight);
+    const plotH = Math.max(10, height - padTop - padBottom);
+    const values = series.map((p) => Number(p.total) || 0);
+
+    if (!values.length) {
+      ctx.fillStyle = '#8b98a9';
+      ctx.font = '12px system-ui, sans-serif';
+      ctx.fillText('Belum ada snapshot', padLeft, padTop + 20);
+      return;
+    }
+
+    const max = Math.max(...values);
+    const min = Math.min(...values);
+    const span = Math.max(1, max - min);
+    const stepX = values.length > 1 ? plotW / (values.length - 1) : 0;
+    const yOf = (value) => padTop + plotH - ((value - min) / span) * plotH;
+
+    // grid + label sumbu Y
+    ctx.strokeStyle = 'rgba(139,152,169,.22)';
+    ctx.fillStyle = '#8b98a9';
+    ctx.font = '11px system-ui, sans-serif';
+    ctx.lineWidth = 1;
+    for (let i = 0; i <= 4; i += 1) {
+      const y = padTop + (plotH / 4) * i;
+      ctx.beginPath();
+      ctx.moveTo(padLeft, y);
+      ctx.lineTo(padLeft + plotW, y);
+      ctx.stroke();
+      const label = max - (span / 4) * i;
+      ctx.fillText(fmt.format(Math.round(label)), 4, y + 4);
+    }
+
+    // area + garis
+    ctx.beginPath();
+    values.forEach((value, index) => {
+      const x = padLeft + stepX * index;
+      const y = yOf(value);
+      if (index === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    });
+    ctx.strokeStyle = '#f6821f';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    ctx.lineTo(padLeft + stepX * (values.length - 1), padTop + plotH);
+    ctx.lineTo(padLeft, padTop + plotH);
+    ctx.closePath();
+    const gradient = ctx.createLinearGradient(0, padTop, 0, padTop + plotH);
+    gradient.addColorStop(0, 'rgba(246,130,31,.30)');
+    gradient.addColorStop(1, 'rgba(246,130,31,0)');
+    ctx.fillStyle = gradient;
+    ctx.fill();
+
+    // label sumbu X (maks 6 titik)
+    ctx.fillStyle = '#8b98a9';
+    const ticks = Math.min(6, values.length);
+    for (let i = 0; i < ticks; i += 1) {
+      const index = Math.round((values.length - 1) * (i / Math.max(1, ticks - 1)));
+      const point = series[index];
+      const stamp = String(point.t || '').replace('T', ' ').slice(5, 16);
+      ctx.fillText(stamp, padLeft + stepX * index - 18, height - 8);
+    }
+  }
+
+  async function loadOverview() {
+    const [stats, peers] = await Promise.all([
+      api(`stats?days=${state.days}`),
+      api('peers').catch(() => ({ items: [] }))
+    ]);
+
+    setText('rtbhKpiPrefix', num(stats.current));
+    setText('rtbhKpiSources', num(stats.sources));
+    setText('rtbhKpiSourcesDetail', 'relasi prefix ↔ feed');
+    setText('rtbhKpiFeeds', num(stats.feeds_enabled));
+    const established = (peers.items || []).filter((p) => /estab/i.test(p.state || '')).length;
+    setText('rtbhKpiPeers', `${established}/${(peers.items || []).length}`);
+    setText('rtbhKpiPeersDetail', established === (peers.items || []).length && established > 0 ? 'semua sesi established' : 'periksa halaman peers');
+    setText('rtbhSnapAt', stats.last_snapshot ? stats.last_snapshot.replace('T', ' ') : 'belum ada snapshot');
+
+    drawChart(stats.series || []);
+
+    const list = await api('blacklist?per=10').catch(() => ({ by_reason: [] }));
+    const rows = (list.by_reason || []).map((row) => (
+      `<tr><td>${esc(row.reason)}</td><td>${num(row.count)}</td></tr>`
+    ));
+    $('rtbhReasonRows').innerHTML = rows.length ? rows.join('') : '<tr><td colspan="2">Belum ada data.</td></tr>';
+  }
+
+  // --------------------------------------------------------------- blacklist
+  async function loadBlacklist() {
+    const st = state.blacklist;
+    const query = new URLSearchParams({ page: st.page, per: 50, q: st.q, reason: st.reason });
+    const data = await api('blacklist?' + query.toString());
+    st.pages = data.pages || 1;
+    setText('rtbhBlTotal', `${num(data.total)} prefix`);
+    setText('rtbhBlPageInfo', `Halaman ${data.page} dari ${data.pages}`);
+
+    const rows = (data.items || []).map((row) => (
+      `<tr><td>${esc(row.prefix)}</td><td>${esc(row.reason || '—')}</td><td>${esc((row.created_at || '').replace('T', ' '))}</td>` +
+      `<td><button class="button subtle" type="button" data-rtbh-bl-del="${esc(row.prefix)}">Hapus</button></td></tr>`
+    ));
+    $('rtbhBlRows').innerHTML = rows.length ? rows.join('') : '<tr><td colspan="4">Tidak ada prefix cocok.</td></tr>';
+
+    const filter = $('rtbhBlReasonFilter');
+    if (filter && data.by_reason) {
+      const current = filter.value;
+      filter.innerHTML = '<option value="">Semua label</option>' + data.by_reason
+        .map((row) => `<option value="${esc(row.reason)}">${esc(row.reason)} (${num(row.count)})</option>`).join('');
+      filter.value = current;
+    }
+  }
+
+  // ------------------------------------------------------------------ feeds
+  function feedRow(feed) {
+    const interval = feed.sync_interval == null ? '<em>global</em>' : `${feed.sync_interval} mnt`;
+    const status = feed.enabled
+      ? `<span class="health-badge success"><i></i><span>${esc(feed.last_status || 'aktif')}</span></span>`
+      : '<span class="health-badge warning"><i></i><span>bypass</span></span>';
+    const last = feed.last_sync_at ? feed.last_sync_at.replace('T', ' ') : '—';
+    return `<tr>
+      <td>${esc(feed.name)}</td><td>${esc(feed.version)}</td><td>${num(feed.blocks)}</td>
+      <td>${interval}</td><td>${status}</td><td>${esc(last)}</td>
+      <td>
+        <button class="button subtle" type="button" data-rtbh-feed-edit="${feed.id}">Ubah</button>
+        <button class="button subtle" type="button" data-rtbh-feed-sync="${esc(feed.name)}">Sync</button>
+        <button class="button subtle" type="button" data-rtbh-feed-toggle="${feed.id}">${feed.enabled ? 'Bypass' : 'Aktifkan'}</button>
+        <button class="button danger" type="button" data-rtbh-feed-del="${feed.id}" data-rtbh-feed-name="${esc(feed.name)}">Hapus</button>
+      </td></tr>`;
+  }
+
+  async function loadFeeds() {
+    const data = await api('feeds');
+    const rows = (data.items || []).map(feedRow);
+    $('rtbhFeedRows').innerHTML = rows.length ? rows.join('') : '<tr><td colspan="7">Belum ada feed.</td></tr>';
+    setText('rtbhFeedGlobal', `jadwal global: ${data.global_interval || '—'} jam`);
+    state.feedCache = data.items || [];
+    const sync = data.sync || {};
+    setText('rtbhFeedSyncState', sync.running ? `sync berjalan: ${sync.scope}` : (sync.last ? `terakhir ${sync.last.status} +${sync.last.added}/-${sync.last.deleted}` : 'idle'));
+    if (sync.running) scheduleSyncPoll(); else clearSyncPoll();
+  }
+
+  function clearSyncPoll() {
+    if (state.syncPoll) { clearTimeout(state.syncPoll); state.syncPoll = null; }
+  }
+
+  function scheduleSyncPoll() {
+    clearSyncPoll();
+    state.syncPoll = setTimeout(async () => {
+      try {
+        const status = await api('feeds/sync/status');
+        if (status.running) { setText('rtbhFeedSyncState', `sync berjalan: ${status.scope}`); scheduleSyncPoll(); return; }
+        setText('rtbhFeedSyncState', status.last ? `selesai ${status.last.status} +${status.last.added}/-${status.last.deleted}` : 'idle');
+        loadFeeds().catch(() => {});
+      } catch (error) { setText('rtbhFeedSyncState', 'status tidak terbaca'); }
+    }, 4000);
+  }
+
+  function fillFeedForm(id) {
+    const feed = (state.feedCache || []).find((item) => String(item.id) === String(id));
+    if (!feed) return;
+    $('rtbhFeedId').value = feed.id;
+    $('rtbhFeedName').value = feed.name || '';
+    $('rtbhFeedVersion').value = feed.version || 'ipv4';
+    $('rtbhFeedURL').value = feed.url || '';
+    $('rtbhFeedMinLen').value = feed.min_prefixlen == null ? '' : feed.min_prefixlen;
+    $('rtbhFeedInterval').value = feed.sync_interval == null ? '' : feed.sync_interval;
+    $('rtbhFeedEnabled').checked = !!feed.enabled;
+    $('rtbhFeedName').focus();
+  }
+
+  function resetFeedForm() {
+    $('rtbhFeedId').value = '';
+    $('rtbhFeedForm').reset();
+    $('rtbhFeedEnabled').checked = true;
+  }
+
+  // -------------------------------------------------------------- whitelist
+  async function loadWhitelist() {
+    const st = state.whitelist;
+    const query = new URLSearchParams({ page: st.page, per: 50, q: st.q });
+    const [list, asn, groups] = await Promise.all([
+      api('whitelist?' + query.toString()),
+      api('whitelist/asn'),
+      api('whitelist/groups')
+    ]);
+    st.pages = list.pages || 1;
+    setText('rtbhWlTotal', `${num(list.total)} entri`);
+    setText('rtbhWlPageInfo', `Halaman ${list.page} dari ${list.pages}`);
+
+    const rows = (list.items || []).map((row) => (
+      `<tr><td>${esc(row.prefix)}</td><td>${esc(row.reason || '—')}</td><td>${esc((row.created_at || '').replace('T', ' '))}</td>` +
+      `<td><button class="button subtle" type="button" data-rtbh-wl-del="${esc(row.prefix)}">Cabut</button></td></tr>`
+    ));
+    $('rtbhWlRows').innerHTML = rows.length ? rows.join('') : '<tr><td colspan="4">Whitelist kosong.</td></tr>';
+
+    const asnRows = (asn.items || []).map((row) => (
+      `<tr><td>AS${esc(row.asn)}</td><td>${esc(row.note || '—')}</td><td>${num(row.entries)}</td>` +
+      `<td><button class="button danger" type="button" data-rtbh-wlasn-del="${esc(row.asn)}">Cabut</button></td></tr>`
+    ));
+    $('rtbhWlAsnRows').innerHTML = asnRows.length ? asnRows.join('') : '<tr><td colspan="4">Belum ada whitelist ASN.</td></tr>';
+
+    const groupItems = groups.items || [];
+    setText('rtbhWlGroupCount', `${groupItems.length} grup`);
+    const groupRows = groupItems.map((group) => {
+      const kind = group.asn ? 'ASN' : (/^feed:/i.test(group.label) ? 'Feed' : 'Manual');
+      const badge = group.asn ? `<strong>AS${esc(group.asn)}</strong>` : esc(group.label);
+      return `<tr><td>${badge}</td><td>${kind}</td><td>${num(group.total)}</td>` +
+        `<td><button class="button danger" type="button" data-rtbh-wlgroup-del="${esc(group.label)}" data-rtbh-wlgroup-total="${group.total}">Hapus grup</button></td></tr>`;
+    });
+    $('rtbhWlGroupRows').innerHTML = groupRows.length ? groupRows.join('') : '<tr><td colspan="4">Belum ada data.</td></tr>';
+  }
+
+  // ------------------------------------------------------------------ peers
+  async function loadPeers() {
+    const data = await api('peers');
+    const items = data.items || [];
+    setText('rtbhPeerLocalAs', `local AS ${data.local_as || '—'}`);
+    setText('rtbhPeerCount', `${items.filter((p) => /estab/i.test(p.state || '')).length}/${items.length} established`);
+    if ($('rtbhLocalAs') && !$('rtbhLocalAs').value) $('rtbhLocalAs').value = data.local_as || '';
+
+    const rows = items.map((peer) => {
+      const ok = /estab/i.test(peer.state || '');
+      const badge = `<span class="health-badge ${ok ? 'success' : 'danger'}"><i></i><span>${esc(peer.state || '—')}</span></span>`;
+      return `<tr>
+        <td>${esc(peer.name)}</td><td>${esc(peer.neighbor_ip)}</td><td>${esc(peer.remote_as)}</td>
+        <td>${badge}</td><td>${esc(peer.since || '—')}</td>
+        <td>${num(peer.imported)}</td><td>${num(peer.exported)}</td>
+        <td>
+          <button class="button subtle" type="button" data-rtbh-peer-edit="${peer.id}">Ubah</button>
+          <button class="button danger" type="button" data-rtbh-peer-del="${peer.id}" data-rtbh-peer-name="${esc(peer.name)}">Hapus</button>
+        </td></tr>`;
+    });
+    $('rtbhPeerRows').innerHTML = rows.length ? rows.join('') : '<tr><td colspan="8">Belum ada peer.</td></tr>';
+    state.peerCache = items;
+  }
+
+  function fillPeerForm(id) {
+    const peer = (state.peerCache || []).find((item) => String(item.id) === String(id));
+    if (!peer) return;
+    $('rtbhPeerId').value = peer.id;
+    $('rtbhPeerName').value = peer.name || '';
+    $('rtbhPeerIP').value = peer.neighbor_ip || '';
+    $('rtbhPeerRemoteAs').value = peer.remote_as || '';
+    $('rtbhPeerMultihop').value = peer.multihop == null ? '' : peer.multihop;
+    $('rtbhPeerSource').value = peer.source_address || '';
+    $('rtbhPeerIn').value = peer.filter_in || '';
+    $('rtbhPeerOut').value = peer.filter_out || '';
+    $('rtbhPeerComm').value = peer.communities || '';
+  }
+
+  function resetPeerForm() {
+    $('rtbhPeerId').value = '';
+    $('rtbhPeerForm').reset();
+  }
+
+  // ------------------------------------------------------------------- logs
+  async function loadLogs() {
+    const st = state.logs;
+    const query = new URLSearchParams({ page: st.page, per: 50, level: st.level, q: st.q });
+    const data = await api('logs?' + query.toString());
+    st.pages = data.pages || 1;
+    setText('rtbhLogPageInfo', `${num(data.total)} baris · halaman ${data.page}/${data.pages}`);
+    const rows = (data.items || []).map((row) => {
+      const level = String(row.level || '').toUpperCase();
+      const cls = level === 'ERROR' ? 'bad' : (level === 'WARNING' ? 'warn' : 'ok');
+      return `<tr><td>${esc((row.timestamp || '').replace('T', ' '))}</td>` +
+        `<td><span class="lite-dot ${cls}"></span>${esc(level)}</td>` +
+        `<td>${esc(row.action)}</td><td>${esc(row.message)}</td></tr>`;
+    });
+    $('rtbhLogRows').innerHTML = rows.length ? rows.join('') : '<tr><td colspan="4">Belum ada log.</td></tr>';
+  }
+
+  // --------------------------------------------------------------- settings
+  async function loadSettings() {
+    const data = await api('settings');
+    $('rtbhSetInterval').value = data.sync_interval || '';
+    $('rtbhSetLocalAs').value = data.bgp_local_as || '';
+    if ($('rtbhLocalAs')) $('rtbhLocalAs').value = data.bgp_local_as || '';
+    setText('rtbhSetStatus', 'tersimpan');
+    const health = await api('health').catch(() => null);
+    if (health) {
+      const counts = health.db || {};
+      const peers = Object.entries((health.bird || {}).protocols || {})
+        .map(([name, info]) => `${name}: ${info.state}`).join(' · ');
+      $('rtbhBirdInfo').textContent =
+        `Prefix aktif ${fmt.format(counts.blackholes || 0)} · whitelist ${fmt.format(counts.whitelist || 0)} · feed ${counts.feeds || 0} · peer ${counts.peers || 0}` +
+        (peers ? ` — ${peers}` : ' — BIRD belum punya peer');
+    }
+  }
+
+  // ------------------------------------------------------------ bind events
+  function bindOnce() {
+    if (state.bound) return;
+    state.bound = true;
+
+    // overview
+    document.querySelectorAll('[data-rtbh-days]').forEach((button) => {
+      button.addEventListener('click', () => {
+        state.days = Number(button.dataset.rtbhDays) || 7;
+        document.querySelectorAll('[data-rtbh-days]').forEach((node) => node.classList.toggle('active', node === button));
+        loadOverview().catch((error) => toast(error.message, true));
+      });
+    });
+    $('rtbhRefreshOverview')?.addEventListener('click', () => loadOverview().catch((error) => toast(error.message, true)));
+
+    // blacklist
+    $('rtbhBlForm')?.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      try {
+        const result = await api('blacklist/add', {
+          method: 'POST',
+          body: JSON.stringify({
+            prefixes: $('rtbhBlPrefixes').value,
+            reason: $('rtbhBlReason').value || 'Manual',
+            min_prefixlen: $('rtbhBlMinLen').value || null
+          })
+        });
+        toast(`${result.inserted} prefix ditambahkan${result.invalid ? `, ${result.invalid} ditolak` : ''}`);
+        $('rtbhBlPrefixes').value = '';
+        state.blacklist.page = 1;
+        await loadBlacklist();
+      } catch (error) { toast(error.message, true); }
+    });
+    $('rtbhBlSearch')?.addEventListener('input', debounce(() => {
+      state.blacklist.q = $('rtbhBlSearch').value.trim();
+      state.blacklist.page = 1;
+      loadBlacklist().catch((error) => toast(error.message, true));
+    }, 400));
+    $('rtbhBlReasonFilter')?.addEventListener('change', () => {
+      state.blacklist.reason = $('rtbhBlReasonFilter').value;
+      state.blacklist.page = 1;
+      loadBlacklist().catch((error) => toast(error.message, true));
+    });
+    $('rtbhBlPrev')?.addEventListener('click', () => {
+      if (state.blacklist.page > 1) { state.blacklist.page -= 1; loadBlacklist().catch((e) => toast(e.message, true)); }
+    });
+    $('rtbhBlNext')?.addEventListener('click', () => {
+      if (state.blacklist.page < state.blacklist.pages) { state.blacklist.page += 1; loadBlacklist().catch((e) => toast(e.message, true)); }
+    });
+    $('rtbhBlClear')?.addEventListener('click', async () => {
+      if (!confirm('Hapus SEMUA prefix blackhole? Feed akan mengisi ulang pada sync berikutnya.')) return;
+      try {
+        const result = await api('blacklist/clear', { method: 'POST' });
+        toast(`${result.deleted} prefix dihapus`);
+        await loadBlacklist();
+      } catch (error) { toast(error.message, true); }
+    });
+
+    // feeds
+    $('rtbhFeedForm')?.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      try {
+        const payload = {
+          id: $('rtbhFeedId').value || null,
+          name: $('rtbhFeedName').value.trim(),
+          url: $('rtbhFeedURL').value.trim(),
+          version: $('rtbhFeedVersion').value,
+          min_prefixlen: $('rtbhFeedMinLen').value || null,
+          sync_interval: $('rtbhFeedInterval').value,
+          enabled: $('rtbhFeedEnabled').checked ? '1' : '0'
+        };
+        await api('feeds', { method: 'POST', body: JSON.stringify(payload) });
+        toast('Feed disimpan');
+        resetFeedForm();
+        await loadFeeds();
+      } catch (error) { toast(error.message, true); }
+    });
+    $('rtbhFeedReset')?.addEventListener('click', resetFeedForm);
+    $('rtbhFeedSyncAll')?.addEventListener('click', async () => {
+      try {
+        await api('feeds/sync', { method: 'POST', body: JSON.stringify({}) });
+        toast('Sync semua feed dimulai');
+        setText('rtbhFeedSyncState', 'sync berjalan: semua feed');
+        scheduleSyncPoll();
+      } catch (error) { toast(error.message, true); }
+    });
+
+    // whitelist
+    $('rtbhWlForm')?.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      try {
+        const result = await api('whitelist/add', {
+          method: 'POST',
+          body: JSON.stringify({ prefixes: $('rtbhWlPrefixes').value, reason: $('rtbhWlReason').value || 'Manual' })
+        });
+        toast(`${result.added} entri whitelist, ${result.removed_blackholes} blok dicabut`);
+        $('rtbhWlPrefixes').value = '';
+        await loadWhitelist();
+      } catch (error) { toast(error.message, true); }
+    });
+    $('rtbhWlAsnForm')?.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      try {
+        const result = await api('whitelist/asn/add', {
+          method: 'POST',
+          body: JSON.stringify({
+            asn: $('rtbhWlAsn').value,
+            note: $('rtbhWlAsnNote').value,
+            aggregate: $('rtbhWlAsnAggregate').checked ? '1' : '0'
+          })
+        });
+        toast(`AS${result.asn}: ${result.added} prefix dilindungi`);
+        $('rtbhWlAsn').value = '';
+        await loadWhitelist();
+      } catch (error) { toast(error.message, true); }
+    });
+    $('rtbhWlSearch')?.addEventListener('input', debounce(() => {
+      state.whitelist.q = $('rtbhWlSearch').value.trim();
+      state.whitelist.page = 1;
+      loadWhitelist().catch((error) => toast(error.message, true));
+    }, 400));
+    $('rtbhWlGroupRefresh')?.addEventListener('click', () => loadWhitelist().catch((error) => toast(error.message, true)));
+    $('rtbhWlPrev')?.addEventListener('click', () => {
+      if (state.whitelist.page > 1) { state.whitelist.page -= 1; loadWhitelist().catch((e) => toast(e.message, true)); }
+    });
+    $('rtbhWlNext')?.addEventListener('click', () => {
+      if (state.whitelist.page < state.whitelist.pages) { state.whitelist.page += 1; loadWhitelist().catch((e) => toast(e.message, true)); }
+    });
+
+    // peers
+    $('rtbhPeerForm')?.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const payload = {
+        name: $('rtbhPeerName').value.trim(),
+        neighbor_ip: $('rtbhPeerIP').value.trim(),
+        remote_as: $('rtbhPeerRemoteAs').value,
+        multihop: $('rtbhPeerMultihop').value,
+        source_address: $('rtbhPeerSource').value.trim(),
+        filter_in: $('rtbhPeerIn').value.trim(),
+        filter_out: $('rtbhPeerOut').value.trim(),
+        communities: $('rtbhPeerComm').value.trim()
+      };
+      try {
+        await api('peers/add', { method: 'POST', body: JSON.stringify(payload) });
+        toast('Peer disimpan & BIRD disinkronkan');
+        resetPeerForm();
+        await loadPeers();
+      } catch (error) { toast(error.message, true); }
+    });
+    $('rtbhPeerReset')?.addEventListener('click', resetPeerForm);
+    $('rtbhLocalAsForm')?.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      try {
+        const result = await api('peers/local-as', { method: 'POST', body: JSON.stringify({ local_as: $('rtbhLocalAs').value }) });
+        toast(`Local AS ${result.local_as} diterapkan`);
+        await loadPeers();
+      } catch (error) { toast(error.message, true); }
+    });
+
+    // logs
+    $('rtbhLogsRefresh')?.addEventListener('click', () => loadLogs().catch((error) => toast(error.message, true)));
+    $('rtbhLogSearch')?.addEventListener('input', debounce(() => {
+      state.logs.q = $('rtbhLogSearch').value.trim();
+      state.logs.page = 1;
+      loadLogs().catch((error) => toast(error.message, true));
+    }, 400));
+    $('rtbhLogLevel')?.addEventListener('change', () => {
+      state.logs.level = $('rtbhLogLevel').value;
+      state.logs.page = 1;
+      loadLogs().catch((error) => toast(error.message, true));
+    });
+    $('rtbhLogPrev')?.addEventListener('click', () => {
+      if (state.logs.page > 1) { state.logs.page -= 1; loadLogs().catch((e) => toast(e.message, true)); }
+    });
+    $('rtbhLogNext')?.addEventListener('click', () => {
+      if (state.logs.page < state.logs.pages) { state.logs.page += 1; loadLogs().catch((e) => toast(e.message, true)); }
+    });
+    $('rtbhLogClear')?.addEventListener('click', async () => {
+      if (!confirm('Hapus seluruh log RTBH?')) return;
+      try {
+        const result = await api('logs/clear', { method: 'POST' });
+        toast(`${result.deleted} baris log dihapus`);
+        state.logs.page = 1;
+        await loadLogs();
+      } catch (error) { toast(error.message, true); }
+    });
+
+    // settings
+    $('rtbhSetForm')?.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      try {
+        await api('settings', {
+          method: 'POST',
+          body: JSON.stringify({ sync_interval: $('rtbhSetInterval').value, bgp_local_as: $('rtbhSetLocalAs').value })
+        });
+        toast('Settings disimpan');
+        await loadSettings();
+      } catch (error) { toast(error.message, true); }
+    });
+    $('rtbhBirdSync')?.addEventListener('click', async () => {
+      try {
+        const result = await api('bird/sync', { method: 'POST' });
+        toast(result.synced ? `BIRD tersinkron (${result.elapsed}s)` : 'Sync BIRD gagal — cek log', !result.synced);
+        await loadSettings();
+      } catch (error) { toast(error.message, true); }
+    });
+
+    // delegasi tombol di tabel (tanpa onclick inline)
+    document.addEventListener('click', async (event) => {
+      const button = event.target.closest('button[data-rtbh-bl-del],button[data-rtbh-feed-edit],button[data-rtbh-feed-sync],button[data-rtbh-feed-toggle],button[data-rtbh-feed-del],button[data-rtbh-wl-del],button[data-rtbh-wlgroup-del],button[data-rtbh-wlasn-del],button[data-rtbh-peer-edit],button[data-rtbh-peer-del]');
+      if (!button) return;
+      const dataset = button.dataset;
+      try {
+        if (dataset.rtbhBlDel) {
+          await api('blacklist/delete', { method: 'POST', body: JSON.stringify({ prefixes: [dataset.rtbhBlDel] }) });
+          toast(`${dataset.rtbhBlDel} dihapus`);
+          await loadBlacklist();
+        } else if (dataset.rtbhFeedEdit) {
+          fillFeedForm(dataset.rtbhFeedEdit);
+        } else if (dataset.rtbhFeedSync) {
+          await api('feeds/sync', { method: 'POST', body: JSON.stringify({ name: dataset.rtbhFeedSync }) });
+          toast(`Sync ${dataset.rtbhFeedSync} dimulai`);
+          scheduleSyncPoll();
+        } else if (dataset.rtbhFeedToggle) {
+          const result = await api('feeds/toggle', { method: 'POST', body: JSON.stringify({ id: dataset.rtbhFeedToggle }) });
+          toast(`Feed ${result.enabled ? 'diaktifkan' : 'di-bypass'}${result.removed ? `, ${result.removed} blok dicabut` : ''}`);
+          await loadFeeds();
+        } else if (dataset.rtbhFeedDel) {
+          if (!confirm(`Hapus feed ${dataset.rtbhFeedName}? Prefix miliknya akan dicabut.`)) return;
+          const result = await api('feeds/delete', { method: 'POST', body: JSON.stringify({ id: dataset.rtbhFeedDel }) });
+          toast(`Feed dihapus, ${result.removed} blok dicabut`);
+          await loadFeeds();
+        } else if (dataset.rtbhWlDel) {
+          await api('whitelist/delete', { method: 'POST', body: JSON.stringify({ prefix: dataset.rtbhWlDel }) });
+          toast('Whitelist dicabut');
+          await loadWhitelist();
+        } else if (dataset.rtbhWlgroupDel) {
+          const total = dataset.rtbhWlgroupTotal || '?';
+          if (!confirm(`Hapus grup "${dataset.rtbhWlgroupDel}" beserta ${total} prefix di dalamnya?`)) return;
+          const result = await api('whitelist/group/delete', { method: 'POST', body: JSON.stringify({ label: dataset.rtbhWlgroupDel }) });
+          toast(`Grup ${result.label} dicabut (${result.entries} entri)`);
+          await loadWhitelist();
+        } else if (dataset.rtbhWlasnDel) {
+          const result = await api('whitelist/asn/delete', { method: 'POST', body: JSON.stringify({ asn: dataset.rtbhWlasnDel }) });
+          toast(`AS${dataset.rtbhWlasnDel} dicabut (${result.entries} entri)`);
+          await loadWhitelist();
+        } else if (dataset.rtbhPeerEdit) {
+          fillPeerForm(dataset.rtbhPeerEdit);
+        } else if (dataset.rtbhPeerDel) {
+          if (!confirm(`Hapus peer ${dataset.rtbhPeerName}?`)) return;
+          await api('peers/delete', { method: 'POST', body: JSON.stringify({ id: dataset.rtbhPeerDel }) });
+          toast('Peer dihapus');
+          await loadPeers();
+        }
+      } catch (error) { toast(error.message, true); }
+    });
+  }
+
+  function debounce(fn, wait) {
+    let timer = null;
+    return (...args) => { clearTimeout(timer); timer = setTimeout(() => fn(...args), wait); };
+  }
+
+  const loaders = {
+    'rtbh-overview': loadOverview,
+    'rtbh-blacklist': loadBlacklist,
+    'rtbh-feeds': loadFeeds,
+    'rtbh-whitelist': loadWhitelist,
+    'rtbh-peers': loadPeers,
+    'rtbh-logs': loadLogs,
+    'rtbh-settings': loadSettings
+  };
+
+  window.Rtbh = {
+    load(page) {
+      const loader = loaders[page];
+      if (!loader) return;
+      bindOnce();
+      loader().catch((error) => toast(error.message, true));
+    }
+  };
+
+  // Jaring pengaman: kalau app.js belum memanggil (mis. hash langsung), muat
+  // halaman RTBH yang sedang aktif setelah DOM siap.
+  document.addEventListener('DOMContentLoaded', () => {
+    const page = (location.hash || '').replace('#', '');
+    if (loaders[page]) setTimeout(() => window.Rtbh.load(page), 60);
+  });
+})();

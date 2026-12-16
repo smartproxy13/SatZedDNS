@@ -34,6 +34,16 @@
           <a href="#network" data-nav="network"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="14" width="7" height="6" rx="1"/><rect x="14" y="14" width="7" height="6" rx="1"/><rect x="8.5" y="4" width="7" height="6" rx="1"/><path d="M12 10v4M6.5 14v-2h11v2"/></svg><span>Network interfaces</span></a>
         </div>
         <div class="nav-group">
+          <p>RTBH</p>
+          <a href="#rtbh-overview" data-nav="rtbh-overview"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a15 15 0 0 1 0 18 15 15 0 0 1 0-18"/></svg><span>RTBH overview</span></a>
+          <a href="#rtbh-blacklist" data-nav="rtbh-blacklist"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h10"/><circle cx="18" cy="17" r="3"/><path d="m16.5 15.5 3 3"/></svg><span>RTBH blacklist</span></a>
+          <a href="#rtbh-feeds" data-nav="rtbh-feeds"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v4H4zM4 12h16v4H4zM4 19h10"/></svg><span>RTBH feeds</span></a>
+          <a href="#rtbh-whitelist" data-nav="rtbh-whitelist"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 20 6v6c0 5-3.4 8-8 10-4.6-2-8-5-8-10V6z"/><path d="m8.5 12 2.4 2.4L16 9.6"/></svg><span>RTBH whitelist</span></a>
+          <a href="#rtbh-peers" data-nav="rtbh-peers"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="12" r="3"/><circle cx="18" cy="6" r="3"/><circle cx="18" cy="18" r="3"/><path d="m9 11 6-4M9 13l6 4"/></svg><span>RTBH peers</span></a>
+          <a href="#rtbh-logs" data-nav="rtbh-logs"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h10l4 4v12H5z"/><path d="M8 12h8M8 16h5M15 4v5h4"/></svg><span>RTBH logs</span></a>
+          <a href="#rtbh-settings" data-nav="rtbh-settings"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg><span>RTBH settings</span></a>
+        </div>
+        <div class="nav-group">
           <p>Operate</p>
           <a href="#domain-test" data-nav="domain-test"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg><span>DNS inspector</span></a>
           <a href="#operations" data-nav="operations"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1-2.8 2.8-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.6v.2h-4V21a1.7 1.7 0 0 0-1-1.6 1.7 1.7 0 0 0-1.9.3l-.1.1L4.2 17l.1-.1a1.7 1.7 0 0 0 .3-1.9A1.7 1.7 0 0 0 3 14H2.8v-4H3a1.7 1.7 0 0 0 1.6-1 1.7 1.7 0 0 0-.3-1.9L4.2 7 7 4.2l.1.1A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1-1.6v-.2h4V3a1.7 1.7 0 0 0 1 1.6 1.7 1.7 0 0 0 1.9-.3l.1-.1L19.8 7l-.1.1a1.7 1.7 0 0 0-.3 1.9 1.7 1.7 0 0 0 1.6 1h.2v4H21a1.7 1.7 0 0 0-1.6 1Z"/></svg><span>Operations</span></a>
@@ -227,6 +237,184 @@
 
 
 
+        <section class="page-view" data-page="rtbh-overview">
+          <div class="page-header">
+            <div><span class="overline">RTBH mitigation</span><h1>Remote trigger blackhole</h1><p>Prefix yang diblokir lewat BGP community 65535:666 pada sesi iBGP AS 152841.</p></div>
+            <div class="page-header-meta"><span>Snapshot</span><strong id="rtbhSnapAt">—</strong></div>
+          </div>
+          <div class="health-grid">
+            <article class="health-card primary-metric"><div class="metric-label"><span>Prefix blokir</span><i class="metric-pulse"></i></div><strong id="rtbhKpiPrefix">—</strong><small>prefix blackhole aktif</small></article>
+            <article class="health-card"><div class="metric-label"><span>Sumber prefix</span></div><strong id="rtbhKpiSources">—</strong><small id="rtbhKpiSourcesDetail">relasi feed</small></article>
+            <article class="health-card"><div class="metric-label"><span>Feed aktif</span></div><strong id="rtbhKpiFeeds">—</strong><small id="rtbhKpiFeedsDetail">sumber diaktifkan</small></article>
+            <article class="health-card"><div class="metric-label"><span>Peer BGP</span></div><strong id="rtbhKpiPeers">—</strong><small id="rtbhKpiPeersDetail">sesi established</small></article>
+          </div>
+          <div class="observability-toolbar">
+            <div><strong>Riwayat jumlah prefix</strong><span>Snapshot worker RTBH per jam</span></div>
+            <div class="timeline-controls"><button data-rtbh-days="1">24H</button><button data-rtbh-days="7" class="active">7D</button><button data-rtbh-days="30">30D</button><span></span><button id="rtbhRefreshOverview" class="reset-series" type="button">Refresh</button></div>
+          </div>
+          <div class="chart-grid">
+            <article class="chart-card" data-chart="rtbh"><header><div><h2>Tren prefix</h2><p>Jumlah prefix blackhole dari waktu ke waktu</p></div><span class="chart-unit">prefix</span></header><canvas id="rtbhChart" height="240"></canvas></article>
+            <article class="chart-card"><header><div><h2>Distribusi label</h2><p>Sumber blokir terbesar</p></div><span class="chart-unit">prefix</span></header><div class="table-scroll"><table class="metrics-table lite-table"><thead><tr><th>Label</th><th>Prefix</th></tr></thead><tbody id="rtbhReasonRows"><tr><td colspan="2">Memuat…</td></tr></tbody></table></div></article>
+          </div>
+        </section>
+
+        <section class="page-view" data-page="rtbh-blacklist">
+          <div class="page-header"><div><span class="overline">Mitigation</span><h1>RTBH blacklist</h1><p>Daftar prefix yang diumumkan sebagai blackhole ke router.</p></div><span id="rtbhBlStatus" class="form-status">—</span></div>
+          <div class="settings-layout wide lite-stack">
+            <article class="settings-card">
+              <header><span class="setting-icon">＋</span><div><h2>Tambah prefix manual</h2><p>Satu prefix per baris. Whitelist tetap menang: prefix terlindungi otomatis ditolak.</p></div></header>
+              <form id="rtbhBlForm">
+                <div class="field"><label for="rtbhBlPrefixes">Prefix</label><textarea id="rtbhBlPrefixes" rows="5" spellcheck="false" placeholder="203.0.113.10&#10;198.51.100.0/24"></textarea></div>
+                <div class="lite-form-grid">
+                  <div class="field"><label for="rtbhBlReason">Label</label><input id="rtbhBlReason" type="text" maxlength="120" placeholder="Manual"></div>
+                  <div class="field"><label for="rtbhBlMinLen">Minimum prefix length</label><input id="rtbhBlMinLen" type="number" min="0" max="128" placeholder="host-only"></div>
+                </div>
+                <footer><span>Perubahan langsung disinkronkan ke BIRD.</span><button class="button primary" type="submit">Tambah &amp; blokir</button></footer>
+              </form>
+            </article>
+            <article class="settings-card">
+              <header><span class="setting-icon">≡</span><div><h2>Prefix aktif</h2><p>Cari, filter label, atau hapus entri.</p></div><span id="rtbhBlTotal" class="form-status">—</span></header>
+              <div class="lite-form-grid">
+                <div class="field"><label for="rtbhBlSearch">Cari prefix / label</label><input id="rtbhBlSearch" type="search" placeholder="198.51.100"></div>
+                <div class="field"><label for="rtbhBlReasonFilter">Filter label</label><select id="rtbhBlReasonFilter"><option value="">Semua label</option></select></div>
+              </div>
+              <div class="table-scroll"><table class="metrics-table lite-table"><thead><tr><th>Prefix</th><th>Label</th><th>Dibuat</th><th>Aksi</th></tr></thead><tbody id="rtbhBlRows"><tr><td colspan="4">Memuat…</td></tr></tbody></table></div>
+              <footer><span id="rtbhBlPageInfo">—</span><div class="lite-actions"><button id="rtbhBlPrev" class="button subtle" type="button">‹ Sebelumnya</button><button id="rtbhBlNext" class="button subtle" type="button">Berikutnya ›</button><button id="rtbhBlClear" class="button danger" type="button">Kosongkan</button></div></footer>
+            </article>
+          </div>
+        </section>
+
+        <section class="page-view" data-page="rtbh-feeds">
+          <div class="page-header"><div><span class="overline">Sumber blokir</span><h1>RTBH feeds</h1><p>Feed prefix yang ditarik crawler. Interval per feed dalam menit; kosong = ikut jadwal global.</p></div><span id="rtbhFeedSyncState" class="form-status">—</span></div>
+          <div class="settings-layout wide lite-stack">
+            <article class="settings-card">
+              <header><span class="setting-icon">＋</span><div><h2>Tambah / ubah feed</h2><p>Klik <em>Ubah</em> pada tabel untuk memuat isi feed ke form ini.</p></div></header>
+              <form id="rtbhFeedForm">
+                <input id="rtbhFeedId" type="hidden">
+                <div class="lite-form-grid">
+                  <div class="field"><label for="rtbhFeedName">Nama</label><input id="rtbhFeedName" type="text" maxlength="100" required></div>
+                  <div class="field"><label for="rtbhFeedVersion">Versi</label><select id="rtbhFeedVersion"><option value="ipv4">ipv4</option><option value="ipv6">ipv6</option></select></div>
+                </div>
+                <div class="field"><label for="rtbhFeedURL">URL feed</label><input id="rtbhFeedURL" type="url" required placeholder="https://example.com/blocklist.txt"></div>
+                <div class="lite-form-grid">
+                  <div class="field"><label for="rtbhFeedMinLen">Minimum prefix length</label><input id="rtbhFeedMinLen" type="number" min="0" max="128" placeholder="host-only"></div>
+                  <div class="field"><label for="rtbhFeedInterval">Interval (menit)</label><input id="rtbhFeedInterval" type="number" min="0" max="10080" placeholder="ikut global"></div>
+                </div>
+                <label class="lite-check"><input id="rtbhFeedEnabled" type="checkbox" checked> Feed aktif</label>
+                <footer><span>0 = manual saja, kosong = ikut jadwal global.</span><div class="lite-actions"><button id="rtbhFeedReset" class="button subtle" type="button">Reset</button><button class="button primary" type="submit">Simpan feed</button></div></footer>
+              </form>
+            </article>
+            <article class="settings-card">
+              <header><span class="setting-icon">≡</span><div><h2>Daftar feed</h2><p>Sync sekarang, bypass, atau hapus sumber.</p></div><span id="rtbhFeedGlobal" class="form-status">—</span></header>
+              <div class="table-scroll"><table class="metrics-table lite-table"><thead><tr><th>Nama</th><th>Versi</th><th>Prefix</th><th>Interval</th><th>Status</th><th>Sync terakhir</th><th>Aksi</th></tr></thead><tbody id="rtbhFeedRows"><tr><td colspan="7">Memuat…</td></tr></tbody></table></div>
+              <footer><span>Prefix = jumlah prefix yang diatribusikan ke feed ini.</span><div class="lite-actions"><button id="rtbhFeedSyncAll" class="button secondary" type="button">Sync semua</button></div></footer>
+            </article>
+          </div>
+        </section>
+
+        <section class="page-view" data-page="rtbh-whitelist">
+          <div class="page-header"><div><span class="overline">Pengecualian</span><h1>RTBH whitelist</h1><p>Prefix dan ASN yang tidak boleh diblokir. Containment berlaku: /24 melindungi /32 di dalamnya.</p></div><span id="rtbhWlTotal" class="form-status">—</span></div>
+          <div class="settings-layout wide lite-stack">
+            <article class="settings-card">
+              <header><span class="setting-icon">＋</span><div><h2>Tambah prefix</h2><p>Satu prefix per baris; blok yang tercakup langsung dicabut.</p></div></header>
+              <form id="rtbhWlForm">
+                <div class="field"><label for="rtbhWlPrefixes">Prefix</label><textarea id="rtbhWlPrefixes" rows="4" spellcheck="false" placeholder="203.0.113.0/24&#10;2001:db8::/32"></textarea></div>
+                <div class="field"><label for="rtbhWlReason">Label</label><input id="rtbhWlReason" type="text" maxlength="120" placeholder="Manual"></div>
+                <footer><span>Whitelist menang atas feed maupun entri manual.</span><button class="button primary" type="submit">Tambah whitelist</button></footer>
+              </form>
+              <form id="rtbhWlAsnForm">
+                <div class="lite-form-grid">
+                  <div class="field"><label for="rtbhWlAsn">Whitelist per ASN</label><input id="rtbhWlAsn" type="number" min="1" placeholder="15169"></div>
+                  <div class="field"><label for="rtbhWlAsnNote">Catatan</label><input id="rtbhWlAsnNote" type="text" maxlength="120" placeholder="Google"></div>
+                </div>
+                <label class="lite-check"><input id="rtbhWlAsnAggregate" type="checkbox" checked> Agregasi prefix (buang more-specific)</label>
+                <footer><span>Prefix diambil dari RIPEstat saat disimpan.</span><button class="button primary" type="submit">Ambil &amp; lindungi</button></footer>
+              </form>
+            </article>
+            <article class="settings-card">
+              <header><span class="setting-icon">∑</span><div><h2>Grup whitelist (hapus per ASN)</h2><p>Satu baris = satu label. Menghapus grup mencabut seluruh prefix di dalamnya sekaligus.</p></div><span id="rtbhWlGroupCount" class="form-status">—</span></header>
+              <div class="table-scroll"><table class="metrics-table lite-table"><thead><tr><th>Label</th><th>Jenis</th><th>Prefix</th><th>Aksi</th></tr></thead><tbody id="rtbhWlGroupRows"><tr><td colspan="4">Memuat…</td></tr></tbody></table></div>
+              <footer><span>Grup ASN juga menghapus pendaftarannya di daftar ASN.</span><button id="rtbhWlGroupRefresh" class="button subtle" type="button">Refresh grup</button></footer>
+            </article>
+            <article class="settings-card">
+              <header><span class="setting-icon">◇</span><div><h2>Daftar whitelist</h2><p>Cabut entri agar bisa diblokir lagi oleh feed.</p></div></header>
+              <div class="field"><label for="rtbhWlSearch">Cari prefix / label</label><input id="rtbhWlSearch" type="search" placeholder="203.0.113"></div>
+              <div class="table-scroll"><table class="metrics-table lite-table"><thead><tr><th>Prefix</th><th>Label</th><th>Dibuat</th><th>Aksi</th></tr></thead><tbody id="rtbhWlRows"><tr><td colspan="4">Memuat…</td></tr></tbody></table></div>
+              <footer><span id="rtbhWlPageInfo">—</span><div class="lite-actions"><button id="rtbhWlPrev" class="button subtle" type="button">‹ Sebelumnya</button><button id="rtbhWlNext" class="button subtle" type="button">Berikutnya ›</button></div></footer>
+              <div class="table-scroll"><table class="metrics-table lite-table"><thead><tr><th>ASN</th><th>Catatan</th><th>Prefix</th><th>Aksi</th></tr></thead><tbody id="rtbhWlAsnRows"><tr><td colspan="4">Memuat…</td></tr></tbody></table></div>
+            </article>
+          </div>
+        </section>
+
+        <section class="page-view" data-page="rtbh-peers">
+          <div class="page-header"><div><span class="overline">BGP</span><h1>RTBH peers</h1><p>Sesi BIRD ke router. Filter dan community menentukan apa yang diumumkan.</p></div><span id="rtbhPeerLocalAs" class="form-status">—</span></div>
+          <div class="settings-layout wide lite-stack">
+            <article class="settings-card">
+              <header><span class="setting-icon">⇄</span><div><h2>Tambah / ubah peer</h2><p>Kosongkan filter = tolak semua (default aman). <code>all</code> = semua prefix.</p></div></header>
+              <form id="rtbhPeerForm">
+                <input id="rtbhPeerId" type="hidden">
+                <div class="lite-form-grid">
+                  <div class="field"><label for="rtbhPeerName">Nama</label><input id="rtbhPeerName" type="text" maxlength="100" placeholder="PEER-RO-OMDT-IPV4"></div>
+                  <div class="field"><label for="rtbhPeerIP">Neighbor IP</label><input id="rtbhPeerIP" type="text" placeholder="160.22.217.253" required></div>
+                </div>
+                <div class="lite-form-grid">
+                  <div class="field"><label for="rtbhPeerRemoteAs">Remote AS</label><input id="rtbhPeerRemoteAs" type="number" min="1" placeholder="152841"></div>
+                  <div class="field"><label for="rtbhPeerMultihop">Multihop TTL</label><input id="rtbhPeerMultihop" type="number" min="2" max="255" placeholder="direct"></div>
+                </div>
+                <div class="field"><label for="rtbhPeerSource">Source address</label><input id="rtbhPeerSource" type="text" placeholder="kosong = pilih otomatis"></div>
+                <div class="lite-form-grid">
+                  <div class="field"><label for="rtbhPeerIn">Filter in</label><input id="rtbhPeerIn" type="text" placeholder="all / 10.0.0.0/8+"></div>
+                  <div class="field"><label for="rtbhPeerOut">Filter out</label><input id="rtbhPeerOut" type="text" placeholder="all / 203.0.113.0/24"></div>
+                </div>
+                <div class="field"><label for="rtbhPeerComm">Communities</label><input id="rtbhPeerComm" type="text" placeholder="65535:666"></div>
+                <label class="lite-check"><input id="rtbhPeerEnabledHint" type="checkbox" disabled checked> Peer langsung ditulis ke konfigurasi BIRD</label>
+                <footer><span>Validasi dilakukan server; policy tidak valid ditolak.</span><div class="lite-actions"><button id="rtbhPeerReset" class="button subtle" type="button">Reset</button><button class="button primary" type="submit">Simpan peer</button></div></footer>
+              </form>
+            </article>
+            <article class="settings-card">
+              <header><span class="setting-icon">◉</span><div><h2>Status sesi</h2><p>Diambil dari <code>birdc show protocols</code>.</p></div><span id="rtbhPeerCount" class="form-status">—</span></header>
+              <div class="table-scroll"><table class="metrics-table lite-table"><thead><tr><th>Nama</th><th>Neighbor</th><th>Remote AS</th><th>State</th><th>Uptime</th><th>Import</th><th>Export</th><th>Aksi</th></tr></thead><tbody id="rtbhPeerRows"><tr><td colspan="8">Memuat…</td></tr></tbody></table></div>
+              <form id="rtbhLocalAsForm">
+                <div class="field"><label for="rtbhLocalAs">Local AS (BIRD)</label><p>Dipakai semua peer; disimpan di setting <code>bgp_local_as</code>.</p><input id="rtbhLocalAs" type="number" min="1"></div>
+                <footer><span>Mengubah local AS menulis ulang peers.conf.</span><button class="button primary" type="submit">Simpan local AS</button></footer>
+              </form>
+            </article>
+          </div>
+        </section>
+
+        <section class="page-view" data-page="rtbh-logs">
+          <div class="page-header"><div><span class="overline">Audit</span><h1>RTBH logs</h1><p>Catatan tarikan feed, perubahan whitelist, dan sinkronisasi BIRD.</p></div><button id="rtbhLogsRefresh" class="button secondary" type="button">Refresh</button></div>
+          <article class="settings-card">
+            <div class="lite-form-grid">
+              <div class="field"><label for="rtbhLogSearch">Cari aksi / pesan</label><input id="rtbhLogSearch" type="search" placeholder="Sync Feed"></div>
+              <div class="field"><label for="rtbhLogLevel">Level</label><select id="rtbhLogLevel"><option value="ALL">Semua</option><option value="SUCCESS">SUCCESS</option><option value="WARNING">WARNING</option><option value="ERROR">ERROR</option></select></div>
+            </div>
+            <div class="table-scroll"><table class="metrics-table lite-table"><thead><tr><th>Waktu</th><th>Level</th><th>Aksi</th><th>Pesan</th></tr></thead><tbody id="rtbhLogRows"><tr><td colspan="4">Memuat…</td></tr></tbody></table></div>
+            <footer><span id="rtbhLogPageInfo">—</span><div class="lite-actions"><button id="rtbhLogPrev" class="button subtle" type="button">‹ Sebelumnya</button><button id="rtbhLogNext" class="button subtle" type="button">Berikutnya ›</button><button id="rtbhLogClear" class="button danger" type="button">Bersihkan log</button></div></footer>
+          </article>
+        </section>
+
+        <section class="page-view" data-page="rtbh-settings">
+          <div class="page-header"><div><span class="overline">Konfigurasi</span><h1>RTBH settings</h1><p>Jadwal global, local AS, dan sinkronisasi konfigurasi BIRD.</p></div><span id="rtbhSetStatus" class="form-status">—</span></div>
+          <div class="settings-layout wide lite-stack">
+            <article class="settings-card">
+              <header><span class="setting-icon">◷</span><div><h2>Jadwal default</h2><p>Dipakai feed yang kolom interval-nya kosong. Feed dengan interval sendiri tidak terpengaruh.</p></div></header>
+              <form id="rtbhSetForm">
+                <div class="lite-form-grid">
+                  <div class="field"><label for="rtbhSetInterval">Interval global (jam)</label><input id="rtbhSetInterval" type="number" min="1" max="168" required></div>
+                  <div class="field"><label for="rtbhSetLocalAs">Local AS BIRD</label><input id="rtbhSetLocalAs" type="number" min="1"></div>
+                </div>
+                <footer><span>Perubahan langsung menjadwal ulang job.</span><button class="button primary" type="submit">Simpan settings</button></footer>
+              </form>
+            </article>
+            <article class="settings-card">
+              <header><span class="setting-icon">⇅</span><div><h2>Sinkronisasi BIRD</h2><p>Tulis ulang <code>prefix4.conf</code>, <code>prefix6.conf</code>, <code>peers.conf</code> lalu jalankan <code>birdc configure</code>.</p></div></header>
+              <div class="lite-note" id="rtbhBirdInfo">Memuat status konfigurasi…</div>
+              <footer><span>Aman dijalankan kapan pun; penulisan bersifat atomik.</span><button id="rtbhBirdSync" class="button secondary" type="button">Sync BIRD sekarang</button></footer>
+            </article>
+          </div>
+        </section>
+
         <section class="page-view" data-page="operations">
           <div class="page-header"><div><span class="overline">Control plane</span><h1>Operations</h1><p>Run guarded maintenance tasks against the active resolver.</p></div></div>
           <div class="operation-grid"><article class="operation-card"><span class="operation-symbol">↻</span><div><h2>Refresh blacklist</h2><p>Fetch, validate, build, and atomically activate the latest domains_isp source.</p></div><button class="button secondary" data-action="update_blacklist" type="button">Run refresh</button></article><article class="operation-card"><span class="operation-symbol">⟲</span><div><h2>Flush cache DNS</h2><p>Muat ulang konfigurasi dan kosongkan cache resolver tanpa restart. Query berikutnya resolve ulang dari upstream.</p></div><button class="button secondary" data-action="flush_cache" type="button">Flush cache</button></article><article class="operation-card critical"><span class="operation-symbol">⟳</span><div><h2>Restart resolver</h2><p>Validate the complete Unbound configuration, then restart the DNS service.</p></div><button class="button danger" data-action="restart_unbound" type="button">Restart Unbound</button></article><article class="operation-card"><span class="operation-symbol">≡</span><div><h2>Review activity</h2><p>Inspect recent configuration changes and maintenance outcomes.</p></div><a class="button subtle" href="#activity">Open activity log</a></article></div>
@@ -249,6 +437,7 @@
   <dialog id="confirmDialog" class="confirm-dialog">
     <form method="dialog"><div class="dialog-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.3 4.1 2.8 17a2 2 0 0 0 1.7 3h15a2 2 0 0 0 1.7-3L13.7 4.1a2 2 0 0 0-3.4 0Z"/><path d="M12 9v4M12 17h.01"/></svg></div><div><h2 id="confirmTitle">Confirm action</h2><p id="confirmMessage">Continue with this action?</p></div><footer><button class="button subtle" value="cancel">Cancel</button><button id="confirmAccept" class="button primary" value="confirm">Continue</button></footer></form>
   </dialog>
+  <script src="/assets/web/rtbh.js?v={{.Version}}" defer></script>
   <script src="/assets/web/app.js?v={{.Version}}" defer></script>
   <script src="/assets/web/lite.js?v={{.Version}}" defer></script>
 </body>

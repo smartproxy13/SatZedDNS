@@ -69,6 +69,12 @@ type Config struct {
 	// Konfigurasi jaringan host (ifupdown). Diedit dari dashboard.
 	InterfacesFile    string `json:"interfaces_file"`
 	NetworkingService string `json:"networking_service"`
+
+	// Integrasi RTBH NMS (blackhole prefix via BGP). Dashboard hanya meneruskan
+	// request ke API v1 RTBH; token dibaca dari EnvironmentFile systemd.
+	RTBHEnabled   bool   `json:"rtbh_enabled"`
+	RTBHAPIURL    string `json:"rtbh_api_url"`
+	RTBHTokenFile string `json:"rtbh_token_file"`
 }
 
 func defaults(c *Config) {
@@ -119,6 +125,8 @@ func defaults(c *Config) {
 	set(&c.ActionsFile, "/var/lib/dnstrust-admin-lite/actions.json")
 	set(&c.InterfacesFile, "/etc/network/interfaces")
 	set(&c.NetworkingService, "networking.service")
+	set(&c.RTBHAPIURL, "http://127.0.0.1:5000")
+	set(&c.RTBHTokenFile, "/etc/default/rtbh-app")
 }
 
 func Load(path string) (*Config, error) {

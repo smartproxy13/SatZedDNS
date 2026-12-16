@@ -53,6 +53,8 @@ type Server struct {
 	ratePendingDomain float64
 	rateFirstHit      time.Time
 	rateLastLog       time.Time
+	// rtbh meneruskan request dashboard ke API v1 RTBH (Python, 127.0.0.1:5000).
+	rtbh *rtbhBridge
 }
 
 func New(cfg *config.Config, configPath string, assets fs.FS) (*Server, error) {
@@ -71,6 +73,7 @@ func New(cfg *config.Config, configPath string, assets fs.FS) (*Server, error) {
 		metrics: metrics.NewStore(cfg, bl), actions: actions.New(cfg.ActionsFile),
 		assets: assets, index: index, login: login,
 		loginFailAt: map[string]time.Time{},
+		rtbh:        newRTBHBridge(cfg),
 	}
 	server.serviceState = server.unboundServiceState
 	server.actions.SetExecutor(server.executeAction)
@@ -505,6 +508,11 @@ func (s *Server) handleAPI(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.Method == http.MethodPost && !s.validCSRF(r, token) {
 		writeError(w, http.StatusForbidden, "CSRF token tidak valid")
+		return
+	}
+	// Integrasi RTBH: seluruh /api/rtbh/* diteruskan ke API v1 Python.
+	if strings.HasPrefix(r.URL.Path, "/api/rtbh/") {
+		s.handleRTBH(w, r)
 		return
 	}
 	switch r.URL.Path {

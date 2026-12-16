@@ -561,6 +561,35 @@ sh src/scripts/install-dashboard.sh /opt/dnstrust-release
 - Berkas yang **tidak** ditimpa saat upgrade (hanya dibuat kalau belum ada):
   `whitelist.conf`, `acl.conf`, `ratelimit.conf`, `alias-resolver.ips`, `komdigi-masters.conf`,
   `/etc/dnstrust-admin/config.json`.
+
+## RTBH NMS (blackhole prefix via BGP)
+
+RTBH berjalan **native** di host yang sama dengan resolver (tanpa Docker) dan tampil sebagai
+halaman sendiri di dashboard (`#rtbh-overview` … `#rtbh-settings`). Resolver tetap di port 53;
+RTBH hanya memakai PostgreSQL (5432), BGP (179), dan API internal (5000).
+
+```sh
+# sekali saja di server (idempotent; tidak menyentuh unbound)
+cd /opt/dnstrust-release && bash src/scripts/install-rtbh.sh --source /opt/rtbh-app
+```
+
+| Komponen | Keterangan |
+|---|---|
+| `rtbh-app.service` | gunicorn `--workers 1` di `127.0.0.1:5000`; API v1 + APScheduler (sync feed, snapshot) |
+| `rtbh-bird.service` | BIRD 2, config `/etc/bird/bird.conf` + `/etc/bird/rtbh/{prefix4,prefix6,peers}.conf` |
+| `postgresql` | DB `rtbh_db` + role `rtbh_user` (tulis) & `rtbh_ro` (baca) |
+| `/etc/default/rtbh-app` | kredensial + `RTBH_API_TOKEN` (0600, **tidak** ikut rsync/commit) |
+
+- Dashboard **tidak** membuka koneksi DB sendiri: seluruh baca/tulis lewat API v1
+  (`X-RTBH-Token`), jadi containment whitelist, relasi feed, dan `sync_bird()` hanya punya
+  satu implementasi. Aktifkan dengan `"rtbh_enabled": true` di `/etc/dnstrust-admin/config.json`
+  (token dibaca dari `rtbh_token_file`, default `/etc/default/rtbh-app`).
+- Deploy kode RTBH terpisah dari bundle DNS: `cd rtbh-app && ./deploy.sh`.
+- Sesi BGP hanya terbentuk setelah router mengizinkan neighbor host ini (`multihop=yes`, AS 152841).
+  Selama itu `birdc show protocols` menampilkan `Active` dan tidak ada prefix yang diumumkan.
+- RTBH di host ini adalah **speaker kedua**: server lama tidak dihentikan dan tidak diubah, jadi
+  tidak ada cutover/downtime. Jangan pernah `systemctl restart dnstrust-unbound` untuk RTBH —
+  dashboard bergantung pada unbound.
 - `install-dashboard.sh` melakukan `systemctl enable` + **restart** service; `enable --now`
   saja tidak me-reload proses yang sudah berjalan.
 

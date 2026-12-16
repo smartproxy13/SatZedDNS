@@ -1,0 +1,232 @@
+#!/bin/bash
+# Install RTBH NMS native di host zet-dns (tanpa Docker).
+#
+#   sudo bash src/scripts/install-rtbh.sh [--source /path/ke/rtbh-app]
+#
+# Yang dipasang: PostgreSQL (db rtbh_db + role rtbh_user/rtbh_ro), BIRD 2
+# (unit rtbh-bird), worker API v1 + scheduler (unit rtbh-app, gunicorn :5000).
+#
+# PENTING: script ini TIDAK menyentuh unbound. Dashboard dnstrust-admin-lite
+# bergantung pada unbound (Requires=), jadi jangan pernah restart unbound di
+# sini. Semua layanan RTBH memakai port berbeda (5432, 179, 5000).
+set -euo pipefail
+
+APP_DIR=/opt/rtbh-app
+ENV_FILE=/etc/default/rtbh-app
+BIRD_DIR=/etc/bird/rtbh
+SOURCE_DIR=""
+ADMIN_TOKEN_HINT=""
+
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --source) SOURCE_DIR="${2:-}"; shift 2 ;;
+        *) echo "argumen tidak dikenal: $1" >&2; exit 2 ;;
+    esac
+done
+
+if [ "$(id -u)" -ne 0 ]; then
+    echo "jalankan sebagai root" >&2
+    exit 1
+fi
+
+SCRIPT_DIR=$(cd -- "$(dirname -- "$0")" && pwd)
+if [ -z "$SOURCE_DIR" ]; then
+    for candidate in "$SCRIPT_DIR/../../rtbh-app" "$SCRIPT_DIR/../rtbh-app" "$(pwd)/rtbh-app"; do
+        if [ -f "$candidate/app.py" ]; then SOURCE_DIR=$(cd -- "$candidate" && pwd); break; fi
+    done
+fi
+if [ ! -f "${SOURCE_DIR:-}/app.py" ]; then
+    echo "sumber rtbh-app tidak ditemukan; pakai --source /path/ke/rtbh-app" >&2
+    exit 1
+fi
+
+HOST_IP=$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for (i = 1; i <= NF; i++) if ($i == "src") {print $(i + 1); exit}}')
+HOST_IP=${HOST_IP:-$(hostname -I | awk '{print $1}')}
+if [ -z "$HOST_IP" ]; then
+    echo "IP host tidak terdeteksi" >&2
+    exit 1
+fi
+echo "==> Host IP: $HOST_IP"
+
+guard_dns() {
+    if command -v unbound-control >/dev/null 2>&1 && systemctl is-active --quiet dnstrust-unbound; then
+        echo "    unbound tetap aktif (time.up $(unbound-control -c /etc/unbound/unbound.conf stats_noreset 2>/dev/null | awk -F= '/^time\.up/{print int($2)}')s)"
+    else
+        echo "    (unbound tidak terdeteksi — lewati guard)"
+    fi
+}
+
+echo "==> 1/8 Paket sistem"
+NEEDRESTART_SUSPEND=1 DEBIAN_FRONTEND=noninteractive apt-get update -qq
+NEEDRESTART_SUSPEND=1 DEBIAN_FRONTEND=noninteractive apt-get install -y -qq \
+    -o Dpkg::Options::="--force-confold" \
+    postgresql-17 postgresql-client-17 bird2 python3-venv python3-dev libpq-dev build-essential ca-certificates
+guard_dns
+
+echo "==> 2/8 Kredensial + database"
+install -m 0600 /dev/null "$ENV_FILE"
+if ! grep -q '^RTBH_API_TOKEN=' "$ENV_FILE" 2>/dev/null; then
+    DB_PASS=$(openssl rand -hex 16)
+    RO_PASS=$(openssl rand -hex 16)
+    API_TOKEN=$(openssl rand -hex 32)
+    SECRET_KEY=$(openssl rand -base64 32 | tr -d '\n')
+    cat > "$ENV_FILE" <<EOF
+RTBH_DB_URI="dbname=rtbh_db user=rtbh_user password=$DB_PASS host=127.0.0.1 port=5432"
+RTBH_RO_DSN="host=127.0.0.1 port=5432 dbname=rtbh_db user=rtbh_ro password=$RO_PASS sslmode=disable"
+RTBH_SECRET_KEY="$SECRET_KEY"
+RTBH_API_TOKEN="$API_TOKEN"
+RTBH_ADMIN_USER=admin
+RTBH_HEADLESS=1
+RTBH_DISABLE_SCHEDULER=0
+EOF
+    echo "    kredensial baru dibuat di $ENV_FILE"
+    ADMIN_TOKEN_HINT="ya"
+else
+    echo "    $ENV_FILE sudah ada — kredensial dipertahankan"
+fi
+chmod 0600 "$ENV_FILE"
+set -a; . "$ENV_FILE"; set +a
+DB_PASS=$(printf '%s' "$RTBH_DB_URI" | sed -n 's/.*password=\([^ ]*\).*/\1/p')
+RO_PASS=$(printf '%s' "$RTBH_RO_DSN" | sed -n 's/.*password=\([^ ]*\).*/\1/p')
+
+su - postgres -c "psql -v ON_ERROR_STOP=1 -v pw='$DB_PASS' -v ro='$RO_PASS' <<'SQL'
+SELECT format('CREATE ROLE rtbh_user LOGIN PASSWORD %L', :'pw')
+  WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='rtbh_user')\gexec
+SELECT format('ALTER ROLE rtbh_user LOGIN PASSWORD %L', :'pw')\gexec
+SELECT format('CREATE ROLE rtbh_ro LOGIN PASSWORD %L', :'ro')
+  WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='rtbh_ro')\gexec
+SELECT format('ALTER ROLE rtbh_ro LOGIN PASSWORD %L', :'ro')\gexec
+SQL" >/dev/null
+su - postgres -c "psql -tAc \"SELECT 1 FROM pg_database WHERE datname='rtbh_db'\"" | grep -q 1 \
+    || su - postgres -c "createdb -O rtbh_user rtbh_db"
+su - postgres -c "psql -d rtbh_db -q -c 'GRANT CONNECT ON DATABASE rtbh_db TO rtbh_ro; REVOKE ALL ON SCHEMA public FROM rtbh_ro; GRANT USAGE ON SCHEMA public TO rtbh_ro; GRANT SELECT ON ALL TABLES IN SCHEMA public TO rtbh_ro; ALTER DEFAULT PRIVILEGES FOR ROLE rtbh_user IN SCHEMA public GRANT SELECT ON TABLES TO rtbh_ro'"
+
+echo "==> 3/8 Batasi memori PostgreSQL (lindungi unbound)"
+install -d -m 0755 /etc/postgresql/17/main/conf.d
+cat > /etc/postgresql/17/main/conf.d/rtbh.conf <<'EOF'
+# Sizing untuk host resolver: jangan menekan RSS unbound (~2 GB).
+listen_addresses = '127.0.0.1'
+shared_buffers = 512MB
+work_mem = 16MB
+maintenance_work_mem = 128MB
+max_connections = 50
+effective_cache_size = 1GB
+EOF
+systemctl restart postgresql
+guard_dns
+
+echo "==> 4/8 Konfigurasi BIRD (peer kosong; diisi worker)"
+install -d -m 0755 "$BIRD_DIR" /run/bird
+touch "$BIRD_DIR/prefix4.conf" "$BIRD_DIR/prefix6.conf" "$BIRD_DIR/peers.conf"
+cat > /etc/bird/bird.conf <<EOF
+log "/var/log/bird.log" all;
+router id $HOST_IP;
+
+protocol device {
+    scan time 10;
+}
+
+protocol static rtbh_v4 {
+    ipv4;
+    include "$BIRD_DIR/prefix4.conf";
+}
+
+protocol static rtbh_v6 {
+    ipv6;
+    include "$BIRD_DIR/prefix6.conf";
+}
+
+include "$BIRD_DIR/peers.conf";
+EOF
+install -m 0644 /dev/stdin /etc/systemd/system/rtbh-bird.service <<'EOF'
+[Unit]
+Description=RTBH BIRD BGP speaker
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStartPre=/bin/mkdir -p /etc/bird/rtbh /run/bird
+ExecStartPre=/bin/touch /etc/bird/rtbh/prefix4.conf /etc/bird/rtbh/prefix6.conf /etc/bird/rtbh/peers.conf
+ExecStartPre=/usr/bin/rm -f /run/bird/bird.ctl
+ExecStartPre=/usr/sbin/bird -p -c /etc/bird/bird.conf
+ExecStart=/usr/sbin/bird -f -c /etc/bird/bird.conf
+Restart=on-failure
+RestartSec=5s
+
+[Install]
+WantedBy=multi-user.target
+EOF
+# BIRD dari paket (unit `bird`) memakai config default; matikan supaya tidak dobel.
+systemctl stop bird 2>/dev/null || true
+systemctl disable bird 2>/dev/null || true
+systemctl mask bird 2>/dev/null || true
+systemctl daemon-reload
+systemctl enable rtbh-bird >/dev/null
+
+echo "==> 5/8 Salin aplikasi ke $APP_DIR"
+install -d -m 0755 "$APP_DIR"
+rsync -rlpt --delete \
+    --exclude='.git/' --exclude='.venv/' --exclude='__pycache__/' --exclude='*.pyc' \
+    --exclude='.hermes/' --exclude='Bootstrap-Admin-Template/' --exclude='.DS_Store' \
+    "$SOURCE_DIR/" "$APP_DIR/"
+
+echo "==> 6/8 Virtualenv + dependensi"
+python3 -m venv "$APP_DIR/.venv"
+"$APP_DIR/.venv/bin/pip" install -q --upgrade pip
+"$APP_DIR/.venv/bin/pip" install -q -r "$APP_DIR/requirements.txt"
+
+echo "==> 7/8 Unit worker (gunicorn :5000)"
+install -m 0644 /dev/stdin /etc/systemd/system/rtbh-app.service <<'EOF'
+[Unit]
+Description=RTBH NMS API + worker (headless)
+After=network.target postgresql.service
+Wants=postgresql.service
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/opt/rtbh-app
+EnvironmentFile=/etc/default/rtbh-app
+ExecStart=/opt/rtbh-app/.venv/bin/gunicorn --worker-class gthread --workers 1 --threads 4 --timeout 180 --bind 127.0.0.1:5000 wsgi:app
+Restart=on-failure
+RestartSec=5s
+UMask=0027
+
+[Install]
+WantedBy=multi-user.target
+EOF
+systemctl daemon-reload
+systemctl enable rtbh-app >/dev/null
+systemctl restart rtbh-bird
+systemctl restart rtbh-app
+sleep 5
+guard_dns
+
+echo "==> 8/8 Verifikasi"
+systemctl is-active rtbh-app rtbh-bird postgresql | tr '\n' ' '; echo
+if curl -sf http://127.0.0.1:5000/api/v1/health >/dev/null; then
+    echo "    health API OK"
+else
+    echo "    !! health API gagal — cek: journalctl -u rtbh-app -n 40" >&2
+fi
+
+cat <<EOF
+
+Selesai.
+
+  API v1        : http://127.0.0.1:5000/api/v1 (header X-RTBH-Token)
+  Token         : $ENV_FILE (RTBH_API_TOKEN)  — 0600, jangan di-commit
+  BIRD          : /etc/bird/bird.conf + $BIRD_DIR/{prefix4,prefix6,peers}.conf
+  Unit          : rtbh-app.service, rtbh-bird.service
+  Dashboard     : aktifkan di /etc/dnstrust-admin/config.json -> "rtbh_enabled": true
+
+Langkah berikutnya:
+  1. Panel ZetDNS > RTBH feeds: tambahkan feed (default konfigurasi awal sudah ada
+     bila database direstore dari dump .46).
+  2. Router: izinkan neighbor $HOST_IP (IPv4/IPv6) dengan multihop=yes, AS 152841.
+  3. birdc show protocols untuk memastikan sesi Established.
+EOF
+if [ -n "$ADMIN_TOKEN_HINT" ]; then
+    echo "  Catatan: token dibuat baru — dashboard membaca berkas yang sama, tidak perlu disalin."
+fi

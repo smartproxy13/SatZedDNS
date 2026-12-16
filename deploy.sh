@@ -79,6 +79,8 @@ rsync $RSYNC_OPTS \
     --exclude='.gitignore' \
     --exclude='README.md' \
     --exclude='deploy.sh' \
+    --exclude='rtbh-app/' \
+    --exclude='dnstrust-admin-lite/' \
     ./ \
     "${VPS_USER}@${VPS_HOST}:${REMOTE_DIR}/"
 
