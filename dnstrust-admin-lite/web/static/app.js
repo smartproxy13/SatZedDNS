@@ -21,18 +21,23 @@
   const charts = {
     // Seri persen (0-100) dipetakan ke sumbu kanan; rate tetap di sumbu kiri.
     traffic:[['qps','QPS','blue'],['cache_hit_pct','Cache hit %','cyan','pct'],['cache_miss_rate','Cache miss/s','amber']],
-    filter:[['blacklist_hits','Blacklist','amber'],['expired','Expired','violet'],['timeouts','Timeout','red'],['discard_timeout','Discard timeout','pink']],
+    filter:[['blacklist_hits','Blacklist','amber'],['expired','Expired','violet','right'],['timeouts','Timeout','red','right'],['discard_timeout','Discard timeout','pink','right']],
     request:[['request_current','Active','cyan'],['request_user','User','blue'],['request_exceeded','Exceeded','red'],['request_overwritten','Overwritten','amber'],['request_avg','Average','pink']],
     resolver:[['recursion_ms','Recursion ms','blue'],['recursion_median_ms','Median ms','cyan'],['queue_time_max_ms','Queue max ms','amber']],
     // Seri hitungan dipisah dari seri milidetik: satu sumbu Y bersama membuat
     // angka ribuan (Replies) menenggelamkan latensi 0-100 ms.
     workload:[['recursive_replies','Replies','violet'],['request_current_replies','Current replies','blue'],['request_max','Requestlist max','amber']],
     protection:[['ip_rate_limited','IP rate limited','red'],['cookie_invalid','Invalid cookie','amber'],['replyaddr_limit','Reply limit','violet'],['wait_limit','Wait limit','blue'],['dns_error_reports','DNS errors','pink']],
-    rcode:[['rcode_noerror','NOERROR','blue'],['rcode_nxdomain','NXDOMAIN','amber'],['rcode_servfail','SERVFAIL','red'],['rcode_refused','REFUSED','violet'],['dnssec_bogus','Bogus','pink']],
+    // SERVFAIL/REFUSED/Bogus 1-2 orde lebih kecil dari NOERROR: sumbu kanan.
+    rcode:[['rcode_noerror','NOERROR','blue'],['rcode_nxdomain','NXDOMAIN','amber'],['rcode_servfail','SERVFAIL','red','right'],['rcode_refused','REFUSED','violet','right'],['dnssec_bogus','Bogus','pink','right']],
     resources:[['memory_used_pct','RAM %','blue'],['load1','Load 1m','amber'],['disk_free_gb','Disk free GB','cyan']]
   };
   const chartCanvas = {traffic:'trafficChart',filter:'filterChart',request:'requestChart',resolver:'resolverChart',workload:'workloadChart',protection:'protectionChart',rcode:'rcodeChart',resources:'resourceChart'};
   const colors = {blue:'#f6821f',cyan:'#3fb8af',amber:'#f6b85f',red:'#e85d68',violet:'#7568d9',pink:'#cf6fbf'};
+  // Seri yang di host ini selalu 0 (fitur tidak aktif) disembunyikan sebagai
+  // default supaya garis nol tidak menutupi dasar chart. Tetap bisa dinyalakan
+  // lewat toggle; pilihan pengguna disimpan di localStorage.
+  const defaultOff = new Set(['request_exceeded','request_overwritten','queue_time_max_ms','ip_rate_limited','cookie_invalid','replyaddr_limit','wait_limit','dns_error_reports']);
 
   async function api(path, options = {}) {
     const headers = Object.assign({'Accept':'application/json'}, options.headers || {});
@@ -228,7 +233,8 @@
       // Filter tersimpan bisa memuat key yang sudah tidak ada (seri dipisah atau
       // diganti). Abaikan key asing dan pakai default semua seri bila hasilnya kosong.
       const savedKeys=(saved[chart] ?? []).filter(key => series.some(([item]) => item === key));
-      const enabled = savedKeys.length ? savedKeys : series.map(([key]) => key);
+      const defaultKeys = series.map(([key]) => key).filter(key => !defaultOff.has(key));
+      const enabled = savedKeys.length ? savedKeys : defaultKeys;
       host.innerHTML=series.map(([key,label,tone]) => `<label class="series-toggle ${enabled.includes(key)?'enabled':''}"><input type="checkbox" class="metric-toggle" data-chart="${chart}" data-key="${key}" ${enabled.includes(key)?'checked':''}><i class="series-swatch ${tone}"></i><span>${label}</span></label>`).join('');
     });
     document.querySelectorAll('.metric-toggle').forEach(input => input.addEventListener('change', () => {
@@ -250,17 +256,20 @@
     // Sumbu ganda: kiri = rate/hitungan, kanan = persen 0-100. Tanpa ini seri
     // persen (mis. Cache hit 89,9 %) tenggelam di dasar karena sumbu kiri
     // diskalakan oleh QPS ~1000.
-    const hasPct=series.some(item=>item[3]==='pct');
-    const pad={l:48,r:hasPct?42:12,t:16,b:31}; ctx.font='11px Inter, system-ui'; ctx.fillStyle=muted; ctx.strokeStyle=border; ctx.lineWidth=1;
-    if (!series.length) { ctx.fillText('Select at least one series',pad.l,height/2); return; }
-    const rateSeries=series.filter(item=>item[3]!=='pct');
-    const max=niceMax(Math.max(1,...points.flatMap(point=>rateSeries.map(item=>valueFor(point,item[0])))));
-    const axisMax=item=>item&&item[3]==='pct'?100:max;
+    const rightSeries=series.filter(item=>item[3]==='pct'||item[3]==='right');
+    const hasRight=rightSeries.length>0;
+    const pctAxis=rightSeries.some(item=>item[3]==='pct');
+    const pad={l:48,r:hasRight?46:12,t:16,b:31}; ctx.font='11px Inter, system-ui'; ctx.fillStyle=muted; ctx.strokeStyle=border; ctx.lineWidth=1;
+    if (!series.length) { ctx.fillText('No active series — enable one below',pad.l,height/2); return; }
+    const leftSeries=series.filter(item=>!item[3]||item[3]==='left');
+    const max=niceMax(Math.max(1,...points.flatMap(point=>leftSeries.map(item=>valueFor(point,item[0])))));
+    const rightMax=pctAxis?100:niceMax(Math.max(1,...points.flatMap(point=>rightSeries.map(item=>valueFor(point,item[0])))));
+    const axisMax=item=>item&&(item[3]==='pct'||item[3]==='right')?rightMax:max;
     for(let i=0;i<=4;i++){
       const y=pad.t+(height-pad.t-pad.b)*i/4;
       ctx.beginPath();ctx.moveTo(pad.l,y);ctx.lineTo(width-pad.r,y);ctx.stroke();
       ctx.fillStyle=muted;ctx.textAlign='right';ctx.fillText(fmt.format(max*(4-i)/4),pad.l-6,y+3);
-      if(hasPct){ctx.textAlign='left';ctx.fillText(fmt.format(100*(4-i)/4)+'%',width-pad.r+6,y+3);}
+      if(hasRight){ctx.textAlign='left';ctx.fillText(fmt.format(rightMax*(4-i)/4)+(pctAxis?'%':''),width-pad.r+6,y+3);}
       ctx.textAlign='left';
     }
     if(points.length<2){ctx.fillText('Waiting for historical samples',pad.l+10,height/2);return;}
