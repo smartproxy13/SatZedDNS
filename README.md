@@ -577,6 +577,13 @@ bash src/scripts/install-rtbh.sh --source /opt/dnstrust-release/rtbh-app
 - Berkas yang **tidak** ditimpa saat upgrade (hanya dibuat kalau belum ada):
   `whitelist.conf`, `acl.conf`, `ratelimit.conf`, `alias-resolver.ips`, `komdigi-masters.conf`,
   `/etc/dnstrust-admin/config.json`.
+- **Server baru (database `rtbh_db` belum ada)** — `install-rtbh.sh` menulis data awal yang netral:
+  `blackholes`, `blackhole_sources`, `bgp_peers`, `system_logs`, `stats_history` **kosong**;
+  `whitelist` hanya **22 prefix bogon** (RFC 5735/6890: private, CGNAT 100.64/10, link-local,
+  dokumentasi, multicast/reserved, ditambah `::/128`, `::1/128`, `100::/64`, `2001:10::/28`,
+  `2001:db8::/32`, `fc00::/7`, `fe80::/10`, `ff00::/8`) dan `whitelist_asn` berisi 5 ASN bawaan
+  (13335 Cloudflare, 15169 Google, 20940 Akamai, 32934 Meta, 152841 LintasMediaSolusindo).
+  Upgrade (DB sudah ada) **tidak menyentuh** data apa pun.
 
 ## RTBH NMS (blackhole prefix via BGP)
 

@@ -212,6 +212,54 @@ systemctl restart rtbh-app
 sleep 5
 guard_dns
 
+if [ "$FRESH_DB" -eq 1 ]; then
+    echo "==> 7a/8 Data awal RTBH (server baru: bersih)"
+    # Instalasi baru = netral: tanpa blokir, tanpa peer BGP, tanpa log.
+    # Yang dipertahankan hanya whitelist pelindung: IP bogon (RFC 5735/6890,
+    # private, CGNAT, dokumentasi, multicast/reserved) + daftar ASN tepercaya.
+    # Skema dibuat oleh aplikasi saat start (ensure_schema) sehingga blok ini
+    # dijalankan setelah rtbh-app restart.
+    su - postgres -c "psql -v ON_ERROR_STOP=1 -d rtbh_db" <<'SQL' >/dev/null
+TRUNCATE TABLE blackhole_sources, blackholes, bgp_peers, system_logs, stats_history RESTART IDENTITY;
+DELETE FROM whitelist;
+DELETE FROM whitelist_asn;
+INSERT INTO whitelist (prefix, reason) VALUES
+    ('0.0.0.0/8',        'bogon'),
+    ('10.0.0.0/8',       'bogon'),
+    ('100.64.0.0/10',    'bogon'),
+    ('127.0.0.0/8',      'bogon'),
+    ('169.254.0.0/16',   'bogon'),
+    ('172.16.0.0/12',    'bogon'),
+    ('192.0.0.0/24',     'bogon'),
+    ('192.0.2.0/24',     'bogon'),
+    ('192.168.0.0/16',   'bogon'),
+    ('198.18.0.0/15',    'bogon'),
+    ('198.51.100.0/24',  'bogon'),
+    ('203.0.113.0/24',   'bogon'),
+    ('224.0.0.0/4',      'bogon'),
+    ('240.0.0.0/4',      'bogon'),
+    ('::/128',           'bogon'),
+    ('::1/128',          'bogon'),
+    ('100::/64',         'bogon'),
+    ('2001:10::/28',     'bogon'),
+    ('2001:db8::/32',    'bogon'),
+    ('fc00::/7',         'bogon'),
+    ('fe80::/10',        'bogon'),
+    ('ff00::/8',         'bogon')
+ON CONFLICT (prefix) DO NOTHING;
+INSERT INTO whitelist_asn (asn, note) VALUES
+    (13335,  'Cloudflare'),
+    (15169,  'Google'),
+    (20940,  'Akamai'),
+    (32934,  'Meta'),
+    (152841, 'LintasMediaSolusindo')
+ON CONFLICT (asn) DO NOTHING;
+SQL
+    WL=$(su - postgres -c "psql -tAc \"SELECT count(*) FROM rtbh_db.whitelist\"" | tr -d ' ')
+    ASN=$(su - postgres -c "psql -tAc \"SELECT count(*) FROM rtbh_db.whitelist_asn\"" | tr -d ' ')
+    echo "    blackholes/peers/log kosong; whitelist ${WL} bogon + ${ASN} ASN bawaan"
+fi
+
 echo "==> 7b/8 Aktifkan RTBH di dashboard (config.json)"
 DASH_CFG=/etc/dnstrust-admin/config.json
 if [ -f "$DASH_CFG" ]; then
@@ -237,6 +285,12 @@ PEER_COUNT=$(su - postgres -c "psql -tAc \"SELECT count(*) FROM rtbh_db.bgp_peer
 PEER_COUNT=${PEER_COUNT:-0}
 BGP_PROTO=$(birdc -s /run/bird/bird.ctl show protocols 2>/dev/null | grep -c 'BGP' || true)
 echo "    peer BGP di database: $PEER_COUNT, protokol BGP di BIRD: ${BGP_PROTO:-0}"
+if [ "$FRESH_DB" -eq 1 ]; then
+    su - postgres -c "psql -d rtbh_db -Atc \"SELECT 'blackholes='||count(*) FROM blackholes\"" 2>/dev/null
+    su - postgres -c "psql -d rtbh_db -Atc \"SELECT 'whitelist='||count(*)||' (bogon)' FROM whitelist\"" 2>/dev/null
+    su - postgres -c "psql -d rtbh_db -Atc \"SELECT 'whitelist_asn='||count(*) FROM whitelist_asn\"" 2>/dev/null
+    su - postgres -c "psql -d rtbh_db -Atc \"SELECT 'logs='||count(*) FROM system_logs\"" 2>/dev/null
+fi
 printf '    token: %s\n' "$ENV_FILE"
 if curl -sf http://127.0.0.1:5000/api/v1/health >/dev/null; then
     echo "    health API OK"
