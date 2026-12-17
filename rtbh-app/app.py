@@ -282,9 +282,11 @@ def _remove_feed_blocks(cur, name):
 # ==========================================
 import time  # noqa: E402
 
-# Snapshot statistik (grafik Mitigation trends): per jam, retensi 120 hari.
+# Snapshot statistik (grafik Mitigation trends): per 15 menit, retensi 120 hari.
 STATS_INTERVAL = max(60, int(os.environ.get("RTBH_STATS_SNAPSHOT_INTERVAL", "900")))
 STATS_RETENTION_DAYS = max(1, int(os.environ.get("RTBH_STATS_RETENTION_DAYS", "120")))
+# Log aktivitas (menu Logs) berretensi 24 jam — seragam dengan Activity log dashboard.
+LOG_RETENTION_HOURS = max(1, int(os.environ.get("RTBH_LOG_RETENTION_HOURS", "24")))
 
 os.environ["TZ"] = "Asia/Jakarta"
 try:
@@ -312,6 +314,28 @@ def prune_stats_history(days=None):
         return removed
     except Exception as e:
         print(f"[stats] gagal pruning: {e}")
+        return 0
+
+
+def prune_system_logs(hours=None):
+    """Buang system_logs lebih tua dari retensi (default 24 jam)."""
+    hours = LOG_RETENTION_HOURS if hours is None else max(1, int(hours))
+    try:
+        conn = get_db()
+        cur = conn.cursor()
+        cur.execute(
+            "DELETE FROM system_logs WHERE timestamp < now() - (%s || ' hours')::interval",
+            (str(hours),),
+        )
+        removed = cur.rowcount
+        conn.commit()
+        cur.close()
+        conn.close()
+        if removed:
+            print(f"[logs] {removed} baris log lebih tua dari {hours} jam dihapus")
+        return removed
+    except Exception as e:
+        print(f"[logs] gagal pruning system_logs: {e}")
         return 0
 
 
@@ -408,6 +432,7 @@ if not DISABLE_SCHEDULER:
     def _stats_job():
         record_stats_snapshot()
         prune_stats_history()
+        prune_system_logs()
 
     scheduler.add_job(
         func=_stats_job,
@@ -419,7 +444,8 @@ if not DISABLE_SCHEDULER:
         max_instances=1,
         misfire_grace_time=600,
     )
-    print(f"[scheduler] snapshot statistik tiap {STATS_INTERVAL} detik (retensi {STATS_RETENTION_DAYS} hari)")
+    print(f"[scheduler] snapshot statistik tiap {STATS_INTERVAL} detik (retensi {STATS_RETENTION_DAYS} hari); "
+          f"log aktivitas retensi {LOG_RETENTION_HOURS} jam")
 
     scheduler.add_job(
         func=ensure_feed_jobs,

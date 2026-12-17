@@ -8,6 +8,7 @@ dengan `filter-database` (CDB) — bukan RPZ — plus dashboard admin HTTPS dan 
 - Sumber ganda: Komdigi (AXFR/IXFR serial SOA), feed HTTP, dan blacklist manual — digabung + dedupe.
 - Whitelist domain, halaman blokir + SafeSearch, ACL klien, rate limit per IP/domain, ECS,
   DNSSEC, alias resolver, flush cache tanpa restart.
+- Retensi log: Activity log & `system_logs` RTBH **24 jam**, `stats_history` 120 hari, metrics 30 hari/366 hari.
 - RTBH: prefix host-only (`/32`, `/128`), URL feed, whitelist bogon + ASN, peer BGP dengan
   ingest accept-all, RTBH inspector, dan grafik mitigation.
 
