@@ -19,7 +19,8 @@
     'rtbh-whitelist':'RTBH whitelist', 'rtbh-peers':'RTBH peers'
   };
   const charts = {
-    traffic:[['qps','QPS','blue'],['cache_hit_pct','Cache hit %','cyan'],['cache_miss_rate','Cache miss/s','amber']],
+    // Seri persen (0-100) dipetakan ke sumbu kanan; rate tetap di sumbu kiri.
+    traffic:[['qps','QPS','blue'],['cache_hit_pct','Cache hit %','cyan','pct'],['cache_miss_rate','Cache miss/s','amber']],
     filter:[['blacklist_hits','Blacklist','amber'],['expired','Expired','violet'],['timeouts','Timeout','red'],['discard_timeout','Discard timeout','pink']],
     request:[['request_current','Active','cyan'],['request_user','User','blue'],['request_exceeded','Exceeded','red'],['request_overwritten','Overwritten','amber'],['request_avg','Average','pink']],
     resolver:[['recursion_ms','Recursion ms','blue'],['recursion_median_ms','Median ms','cyan'],['queue_time_max_ms','Queue max ms','amber']],
@@ -246,12 +247,24 @@
     canvas.width=width*dpr; canvas.height=height*dpr;
     const ctx=canvas.getContext('2d'); ctx.setTransform(dpr,0,0,dpr,0,0); ctx.clearRect(0,0,width,height);
     const styles=getComputedStyle(document.body), border=styles.getPropertyValue('--border').trim(), muted=styles.getPropertyValue('--muted').trim();
-    const pad={l:48,r:12,t:16,b:31}; ctx.font='11px Inter, system-ui'; ctx.fillStyle=muted; ctx.strokeStyle=border; ctx.lineWidth=1;
+    // Sumbu ganda: kiri = rate/hitungan, kanan = persen 0-100. Tanpa ini seri
+    // persen (mis. Cache hit 89,9 %) tenggelam di dasar karena sumbu kiri
+    // diskalakan oleh QPS ~1000.
+    const hasPct=series.some(item=>item[3]==='pct');
+    const pad={l:48,r:hasPct?42:12,t:16,b:31}; ctx.font='11px Inter, system-ui'; ctx.fillStyle=muted; ctx.strokeStyle=border; ctx.lineWidth=1;
     if (!series.length) { ctx.fillText('Select at least one series',pad.l,height/2); return; }
-    const max=niceMax(Math.max(1,...points.flatMap(point=>series.map(item=>valueFor(point,item[0])))));
-    for(let i=0;i<=4;i++){const y=pad.t+(height-pad.t-pad.b)*i/4;ctx.beginPath();ctx.moveTo(pad.l,y);ctx.lineTo(width-pad.r,y);ctx.stroke();ctx.fillText(fmt.format(max*(4-i)/4),4,y+3);}
+    const rateSeries=series.filter(item=>item[3]!=='pct');
+    const max=niceMax(Math.max(1,...points.flatMap(point=>rateSeries.map(item=>valueFor(point,item[0])))));
+    const axisMax=item=>item&&item[3]==='pct'?100:max;
+    for(let i=0;i<=4;i++){
+      const y=pad.t+(height-pad.t-pad.b)*i/4;
+      ctx.beginPath();ctx.moveTo(pad.l,y);ctx.lineTo(width-pad.r,y);ctx.stroke();
+      ctx.fillStyle=muted;ctx.textAlign='right';ctx.fillText(fmt.format(max*(4-i)/4),pad.l-6,y+3);
+      if(hasPct){ctx.textAlign='left';ctx.fillText(fmt.format(100*(4-i)/4)+'%',width-pad.r+6,y+3);}
+      ctx.textAlign='left';
+    }
     if(points.length<2){ctx.fillText('Waiting for historical samples',pad.l+10,height/2);return;}
-    series.forEach(([key,,tone])=>{ctx.strokeStyle=colors[tone];ctx.lineWidth=1.8;ctx.lineJoin='round';ctx.beginPath();points.forEach((point,index)=>{const x=pad.l+(width-pad.l-pad.r)*index/(points.length-1),y=pad.t+(height-pad.t-pad.b)*(1-valueFor(point,key)/max);index?ctx.lineTo(x,y):ctx.moveTo(x,y)});ctx.stroke();});
+    series.forEach((item)=>{const key=item[0],tone=item[2],top=axisMax(item);ctx.strokeStyle=colors[tone];ctx.lineWidth=1.8;ctx.lineJoin='round';ctx.beginPath();points.forEach((point,index)=>{const x=pad.l+(width-pad.l-pad.r)*index/(points.length-1),y=pad.t+(height-pad.t-pad.b)*(1-valueFor(point,key)/top);index?ctx.lineTo(x,y):ctx.moveTo(x,y)});ctx.stroke();});
     [0,Math.floor((points.length-1)/2),points.length-1].forEach((index,position)=>{const date=new Date(points[index].at*1000),label=state.range==='hour'||state.range==='day'?date.toLocaleTimeString('id-ID',{hour:'2-digit',minute:'2-digit'}):state.range==='year'||state.range==='all'?date.toLocaleDateString('id-ID',{month:'short',year:'2-digit'}):date.toLocaleDateString('id-ID',{day:'2-digit',month:'short'});const x=pad.l+(width-pad.l-pad.r)*index/(points.length-1);ctx.fillStyle=muted;ctx.fillText(label,x-(position===2?40:position===1?18:0),height-7);});
   }
   function renderCharts() {
