@@ -1,6 +1,6 @@
-# Zet-DNS
+# SatZed-DNS
 
-DNS filter untuk daftar **Komdigi Trust Positif** (±10,4 juta domain apex) memakai Unbound fork
+DNS filter dan RTBH untuk daftar **Komdigi Trust Positif** (±10,4 juta domain apex) memakai Unbound fork
 dengan `filter-database` (CDB) — bukan RPZ — plus dashboard admin HTTPS dan **RTBH NMS**
 (blackhole prefix via BGP) native di host yang sama.
 
