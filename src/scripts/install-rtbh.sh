@@ -251,8 +251,7 @@ INSERT INTO whitelist_asn (asn, note) VALUES
     (13335,  'Cloudflare'),
     (15169,  'Google'),
     (20940,  'Akamai'),
-    (32934,  'Meta'),
-    (152841, 'LintasMediaSolusindo')
+    (32934,  'Meta')
 ON CONFLICT (asn) DO NOTHING;
 SQL
     WL=$(su - postgres -c "psql -tAc \"SELECT count(*) FROM rtbh_db.whitelist\"" | tr -d ' ')
