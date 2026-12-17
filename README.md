@@ -591,6 +591,22 @@ RTBH berjalan **native** di host yang sama dengan resolver (tanpa Docker) dan ta
 halaman sendiri di dashboard: grup **RTBH** (`#rtbh-overview`, `#rtbh-blacklist`, `#rtbh-feeds`,
 `#rtbh-whitelist`, `#rtbh-peers`) plus **RTBH inspector** dan **Logs** di grup Operate.
 
+| Halaman | Isi |
+|---|---|
+| RTBH overview | grafik *Mitigation trends* (snapshot tiap 15 menit), ringkasan feed/peer, sync manual |
+| RTBH blacklist | tambah prefix manual (**hanya host**: `/32` IPv4, `/128` IPv6), cari, hapus, filter label |
+| RTBH feeds | CRUD URL feed (**host-only**), sync manual, interval per feed + jadwal berikutnya (`next HH:MM:SS`), toggle aktif/bypass |
+| RTBH whitelist | prefix terlindungi + **grup whitelist** (hapus per Label/Catatan), whitelist ASN (dikelola per grup), **bebas** `/24` dan lebih pendek |
+| RTBH peers | kartu status sesi per peer BGP (2 kolom), tambah/ubah peer, enable/disable lewat `disabled;` di BIRD |
+| RTBH inspector (Operate) | masukkan IP → prefix `/32` yang mencakup, nama feed/peer sumber, dan status whitelist |
+| Logs (Operate) | riwayat aksi RTBH + `WARNING` (mis. prefix agregat dari peer ditolak) |
+
+Endpoint API v1 (header `X-RTBH-Token`): `health`, `stats?days=N`, `blacklist` (+`add`/`delete`),
+`feeds` (+`sync`/`toggle`), `whitelist` (+ASN/grup), `peers` (+`toggle`), `settings`, `inspect?ip=`.
+Penjadwalan: ingest peer 60 detik, feed sesuai `sync_interval` (watchdog 1 menit memulihkan job
+yang hilang), snapshot statistik 15 menit, dan auto-sync global mengikuti `settings.sync_interval`
+(jam) untuk feed yang intervalnya kosong.
+
 ```sh
 # sekali saja di server (idempotent; tidak menyentuh unbound)
 cd /opt/dnstrust-release && bash src/scripts/install-rtbh.sh --source /opt/rtbh-app
