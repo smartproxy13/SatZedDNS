@@ -61,6 +61,8 @@ type Config struct {
 	KomdigiMastersStatus string `json:"komdigi_masters_status"`
 	KomdigiAppliedAtFile string `json:"komdigi_applied_at_file"`
 	KomdigiSyncService   string `json:"komdigi_sync_service"`
+	// KomdigiFullService: unit oneshot AXFR penuh (timer harian + tombol dashboard).
+	KomdigiFullService   string `json:"komdigi_full_service"`
 	NormalTestDomain     string `json:"normal_test_domain"`
 
 	MetricsFile string `json:"metrics_file"`
@@ -120,6 +122,7 @@ func defaults(c *Config) {
 	set(&c.KomdigiMastersStatus, "/var/lib/dnstrust/sources/komdigi.masters")
 	set(&c.KomdigiAppliedAtFile, "/var/lib/dnstrust/sources/komdigi.applied_at")
 	set(&c.KomdigiSyncService, "dnstrust-komdigi-sync.service")
+	set(&c.KomdigiFullService, "dnstrust-komdigi-full.service")
 	set(&c.NormalTestDomain, "example.com")
 	set(&c.MetricsFile, "/var/lib/dnstrust-admin-lite/metrics.json")
 	set(&c.ActionsFile, "/var/lib/dnstrust-admin-lite/actions.json")

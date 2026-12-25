@@ -1,0 +1,15 @@
+[Unit]
+Description=Daily full AXFR reconcile of Komdigi zone (detect list drift)
+StartLimitIntervalSec=0
+
+[Timer]
+# Sekali sehari dini hari (waktu lokal server) saat trafik rendah.
+OnCalendar=*-*-* 02:30:00
+RandomizedDelaySec=600
+AccuracySec=1min
+# Jalankan sekali setelah boot bila jadwal terlewat (server mati saat 02:30).
+Persistent=true
+Unit=dnstrust-komdigi-full.service
+
+[Install]
+WantedBy=timers.target

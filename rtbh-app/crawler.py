@@ -289,7 +289,7 @@ def run_crawler(feed_names=None):
 
         conn.commit()
 
-        if total_added > 0 or total_deleted > 0:
+        if total_added > 0 or total_deleted > 0 or core.bird_sync_pending():
             print(" [*] Mensinkronisasi ulang ke router BIRD...")
             core.sync_bird()
 

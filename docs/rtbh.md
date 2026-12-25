@@ -62,6 +62,16 @@ cd /opt/dnstrust-release && bash src/scripts/install-rtbh.sh --source /opt/rtbh-
   peer down lama, update dari peer lain tetap masuk dan prefix yang hanya dimiliki peer yang
   down ikut ditarik — tidak ada data basi. Set `RTBH_PEER_INGEST_MERGE=0` untuk kembali ke
   satu sumber per peer (`RTBH_PDN-1`, `RTBH_PDN-2`, …).
+- **Guard ingest peer** (melindungi dari pembacaan `birdc` yang gagal / perubahan mendadak):
+  `birdc` error/timeout dibedakan dari "peer tidak mengumumkan prefix" (`read_errors` di
+  health) sehingga peer itu tidak dianggap kosong. Penurunan jumlah prefix lebih dari
+  `RTBH_PEER_INGEST_MAX_SHRINK_PERCENT` (default 20%, 0 = nonaktif; hanya berlaku bila isi
+  lama ≥ `RTBH_PEER_INGEST_SHRINK_MIN_BASE`, default 1000) ditolak dengan status
+  `shrink-rejected` + WARNING sekali, daftar lama dipertahankan. Bila gabungan semua peer
+  kosong, status menjadi `empty-kept` + WARNING sekali (daftar lama tidak dihapus otomatis).
+  Bila `birdc configure` gagal setelah DB berubah, penanda `/var/lib/rtbh/bird-sync.pending`
+  ditulis dan siklus ingest/crawler berikutnya otomatis mengulang `sync_bird()` sampai sukses
+  (field `bird_retry` di health); tombol **Sinkronisasi BIRD** tetap tersedia manual.
 - Sesi BGP hanya terbentuk setelah router mengizinkan neighbor host ini (`multihop=yes`, AS 152841).
   Selama itu `birdc show protocols` menampilkan `Active` dan tidak ada prefix yang diumumkan.
 - RTBH di host ini adalah **speaker kedua**: server lama tidak dihentikan dan tidak diubah, jadi

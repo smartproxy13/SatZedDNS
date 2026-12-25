@@ -587,6 +587,8 @@ func (s *Server) handleAPI(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, s.unbound.KomdigiStatus())
 	case "/api/komdigi/test":
 		s.handleKomdigiTest(w, r)
+	case "/api/komdigi/full-axfr":
+		s.handleKomdigiFullAXFR(w, r)
 	case "/api/komdigi/masters":
 		s.handleListSetting(w, r, "komdigi_masters_change", "Master Komdigi", func(settings *unbound.Settings) *[]string { return &settings.KomdigiMasters })
 	case "/api/sources/update":

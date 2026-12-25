@@ -17,6 +17,32 @@ DEFAULT_COMMUNITIES = "65535:666"
 # Default local AS BIRD kalau setting `bgp_local_as` belum diisi
 DEFAULT_LOCAL_AS = 65001
 
+# Penanda bila `birdc configure` terakhir gagal. Siklus ingest berikutnya
+# (walau DB tidak berubah) memeriksa penanda ini dan mengulang sync_bird()
+# supaya BIRD tidak tertinggal dari DB tanpa batas waktu.
+BIRD_SYNC_PENDING = os.environ.get("RTBH_BIRD_SYNC_PENDING", "/var/lib/rtbh/bird-sync.pending")
+
+
+def bird_sync_pending():
+    """True bila sync_bird() terakhir gagal dan belum ada sync sukses sesudahnya."""
+    return os.path.exists(BIRD_SYNC_PENDING)
+
+
+def _mark_bird_pending(detail=""):
+    try:
+        os.makedirs(os.path.dirname(BIRD_SYNC_PENDING), exist_ok=True)
+        with open(BIRD_SYNC_PENDING, "w") as handle:
+            handle.write(f"{datetime.now().isoformat(timespec='seconds')} {detail}"[:300] + "\n")
+    except OSError as exc:
+        print(f"[sync_bird] gagal menulis penanda pending: {exc}")
+
+
+def _clear_bird_pending():
+    try:
+        os.remove(BIRD_SYNC_PENDING)
+    except OSError:
+        pass
+
 AS_MIN = 1
 AS_MAX = 4294967295
 
@@ -386,8 +412,11 @@ def sync_bird():
             except subprocess.CalledProcessError as e:
                 err = e.stderr.decode() if e.stderr else str(e)
                 print(f"[sync_bird] birdc configure GAGAL: {err}")
+                _mark_bird_pending("configure: " + err.strip())
                 return False
+            _clear_bird_pending()
             return True
     except Exception as e:
         print(f"[sync_bird] GAGAL: {e}")
+        _mark_bird_pending("error: " + str(e))
         return False
