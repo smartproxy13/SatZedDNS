@@ -111,7 +111,9 @@
       badge.className=`health-badge ${stateName==='ok' ? 'ok' : 'danger'}`;
       badge.innerHTML=komdigiBadge(stateName==='ok', stateName);
     }
-    setText('komdigiStatusDetail', status.result ? `${status.result}${status.transfer ? ' · ' + status.transfer : ''}` : '—');
+    setText('komdigiStatusDetail', status.result ? `${status.result}${status.transfer ? ' · ' + status.transfer : ''}${status.trigger === 'full' ? ' · full' : ''}` : '—');
+    state.komdigiFinished = status.finished_at || '';
+    state.komdigiTrigger = status.trigger || '';
     setText('komdigiProbeAt', status.finished_at ? `Probe terakhir ${status.finished_at}` : 'Belum pernah sinkron');
     setText('komdigiAge', Number.isFinite(status.data_age_seconds) && status.data_age_seconds >= 0 ? age(status.data_age_seconds) : '—');
     const rows=document.getElementById('komdigiMasterRows');
@@ -143,6 +145,37 @@
       } catch(error) { toast(error.message, true); }
     });
     document.getElementById('komdigiRefresh')?.addEventListener('click', ()=>loadKomdigi().then(()=>toast('Status Komdigi diperbarui.')).catch(error=>toast(error.message,true)));
+    document.getElementById('komdigiFull')?.addEventListener('click', async ()=>{
+      const button=document.getElementById('komdigiFull'), host=document.getElementById('komdigiTestResult');
+      if (!button || button.disabled) return;
+      if (!confirm('Jalankan sinkron penuh (AXFR) sekarang?\n\nProses ±2–3 menit. Daftar dibandingkan ulang dengan zona master; CDB hanya dibangun ulang bila isinya berbeda.')) return;
+      const label=button.textContent, before=state.komdigiFinished || '';
+      button.disabled=true; button.textContent='Sinkron penuh berjalan…';
+      if (host) { host.hidden=false; host.className='lite-note'; host.textContent='Mengunduh zona penuh via AXFR dan membandingkan dengan daftar aktif…'; }
+      let status=null;
+      try {
+        await api('/api/komdigi/full-axfr', {method:'POST'});
+        const started=Date.now();
+        while (Date.now()-started < 300000) {
+          await new Promise(done=>setTimeout(done, 5000));
+          status=await api('/api/komdigi');
+          renderKomdigi(status);
+          if (status.trigger === 'full' && status.finished_at && status.finished_at !== before) break;
+        }
+        const finished=status && status.trigger === 'full' && status.finished_at !== before;
+        if (host) {
+          host.className=finished ? 'lite-note' : 'lite-note danger';
+          host.textContent=finished
+            ? `Sinkron penuh selesai: ${status.result || 'ok'} · ${status.transfer || 'axfr'} · ${status.domains || 0} domain${status.result === 'content-unchanged' ? ' (isi sama, CDB tidak di-rebuild)' : ''}.`
+            : 'Sinkron penuh masih berjalan atau gagal — cek Status & Activity log beberapa menit lagi.';
+        }
+        toast(finished ? 'Sinkron penuh Komdigi selesai.' : 'Sinkron penuh belum selesai; cek lagi nanti.', !finished);
+        await loadKomdigi();
+      } catch(error) {
+        if (host) { host.hidden=false; host.className='lite-note danger'; host.textContent=error.message; }
+        toast(error.message, true);
+      } finally { button.disabled=false; button.textContent=label; }
+    });
     document.getElementById('komdigiTest')?.addEventListener('click', async ()=>{
       const button=document.getElementById('komdigiTest'), host=document.getElementById('komdigiTestResult');
       if (!button || button.disabled) return;

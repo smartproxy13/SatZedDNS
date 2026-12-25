@@ -54,9 +54,35 @@ INGEST="$STATE/komdigi.ingest"
 
 log() { printf '%s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*"; }
 
+# --full: rekonsiliasi penuh (lewati gerbang serial, paksa AXFR). Dipakai oleh
+# dnstrust-komdigi-full.timer (harian) dan tombol "Sinkron penuh (AXFR)" di
+# dashboard. Tanpa --full perilaku tetap: serial sama = selesai, serial beda = IXFR.
+FULL_SYNC=${KOMDIGI_FORCE_FULL:-0}
+for arg in "$@"; do
+    case "$arg" in
+        --full) FULL_SYNC=1 ;;
+        -h|--help)
+            printf 'usage: %s [--full]\n  --full  paksa AXFR penuh (lewati gerbang serial) untuk rekonsiliasi\n' "$0"
+            exit 0
+            ;;
+        *)
+            printf 'argumen tidak dikenal: %s\n' "$arg" >&2
+            exit 2
+            ;;
+    esac
+done
+if [ "$FULL_SYNC" = "1" ]; then TRIGGER=full; else TRIGGER=tick; fi
+
 mkdir -p "$STATE" "$(dirname "$SYNC_LOCK")"
 exec 8>"$SYNC_LOCK"
-if ! flock -n 8; then
+if [ "$FULL_SYNC" = "1" ]; then
+    # Jadwal harian tidak boleh terlewat hanya karena bertabrakan dengan siklus
+    # 15 menit: tunggu lock (default 15 menit) sampai siklus itu selesai.
+    if ! flock -w "${KOMDIGI_LOCK_WAIT:-900}" 8; then
+        log "sync Komdigi sedang berjalan; menunggu lock timeout"
+        exit 1
+    fi
+elif ! flock -n 8; then
     log "sync Komdigi sudah berjalan, keluar"
     exit 0
 fi
@@ -72,7 +98,8 @@ fi
 cleanup() {
     rm -f "$INGEST.tmp" "$INGEST.tmp.sorted" "$STATE/.soa.err" "$STATE/.apex.pending" \
         "$STATE/.xfer.all" "$STATE/.xfer.del" "$STATE/.xfer.add" "$STATE/.xfer.soa" \
-        "$STATE/.xfer.soa.rec" 2>/dev/null || true
+        "$STATE/.xfer.soa.rec" "$STATE/.xfer.soa.kind" "$STATE/.xfer.pipe" \
+        "$STATE/.xfer.ops" "$STATE/.xfer.ops.final" 2>/dev/null || true
 }
 trap cleanup EXIT
 
@@ -92,6 +119,109 @@ soa_rtt() { # $1=master -> ms
 axfr_permit() { # $1=master -> 1/0
     timeout "$PERMIT_TIMEOUT" "$DIG" +noidnout +time=3 +tries=1 @"$1" "$ZONE" AXFR 2>/dev/null \
         | grep -m1 -q "IN[[:space:]]*SOA"
+}
+
+parse_transfer() { # $1=master $2=target serial $3=base serial $4=mode $5=query
+    master=$1
+    target_serial=$2
+    base_serial=$3
+    parse_mode=$4
+    query=$5
+    fifo="$STATE/.xfer.pipe"
+    rm -f "$fifo"
+    mkfifo "$fifo" || return 1
+
+    # Read through a FIFO so we can retain streaming behavior without buffering a
+    # multi-hundred-megabyte AXFR, while still checking the producer's exit code.
+    timeout "$AXFR_TIMEOUT" "$DIG" +noidnout +tcp +time=5 +tries=1 \
+        @"$master" "$ZONE" "$query" > "$fifo" 2>"$STATE/.soa.err" &
+    producer_pid=$!
+    if awk -v zone="$ZONE" -v target="$target_serial" -v base="$base_serial" \
+        -v mode="$parse_mode" -v allf="$all_names" -v delf="$del_names" \
+        -v addf="$add_names" -v opsf="$ops_names" -v soaf="$soa_count_file" '
+            function fail() { invalid=1 }
+            $3 == "IN" && NF >= 4 {
+                rr++
+                type=$4
+                if (rr == 1) first_type=type
+                if (rr == 2) second_type=type
+                last_type=type
+                if (type == "SOA") {
+                    soa++
+                    owner=tolower($1)
+                    zone_owner=tolower(zone)
+                    if (substr(zone_owner, length(zone_owner), 1) != ".") zone_owner=zone_owner "."
+                    if (owner != zone_owner || $7 !~ /^[0-9]+$/ || $7 > 4294967295) fail()
+                    serials[soa]=$7
+                    next
+                }
+                if (type != "CNAME") next
+                records++
+                d=tolower($1)
+                suffix="." tolower(zone) "."
+                if (length(d) <= length(suffix) || substr(d, length(d)-length(suffix)+1) != suffix) {
+                    fail()
+                    next
+                }
+                d=substr(d, 1, length(d)-length(suffix))
+                if (d == "" || d ~ /^\*/) next
+                print d >> allf
+                if (soa >= 2) {
+                    if (soa % 2 == 0) {
+                        print d >> delf
+                        print "-" d >> opsf
+                    } else {
+                        print d >> addf
+                        print "+" d >> opsf
+                    }
+                }
+            }
+            END {
+                kind=""
+                if (invalid || soa < 1 || first_type != "SOA" || last_type != "SOA") exit 1
+                if (mode == "axfr") {
+                    if (soa != 2 || serials[1] != target || serials[2] != target) exit 1
+                    kind="axfr"
+                } else if (soa == 1) {
+                    if (rr != 1 || serials[1] != target || target != base) exit 1
+                    kind="nochange"
+                } else if (soa == 2) {
+                    if (serials[1] != target || serials[2] != target) exit 1
+                    kind="axfr"
+                } else {
+                    if (soa < 4 || soa % 2 != 0 || first_type != "SOA" || second_type != "SOA" || serials[1] != target || serials[2] != base) exit 1
+                    i=3
+                    complete=0
+                    while (i < soa) {
+                        version=serials[i]
+                        if (version == serials[i-1]) exit 1
+                        if (version == target) {
+                            if (i+1 != soa || serials[i+1] != target) exit 1
+                            complete=1
+                            break
+                        }
+                        if (i+2 > soa || serials[i+1] != version) exit 1
+                        i+=2
+                    }
+                    if (!complete) exit 1
+                    kind="ixfr"
+                }
+                printf "%d\n", soa+0 > soaf
+                printf "%d\n", records+0 > (soaf ".rec")
+                printf "%s\n", kind > (soaf ".kind")
+            }
+        ' < "$fifo"; then
+        parser_status=0
+    else
+        parser_status=$?
+    fi
+    if wait "$producer_pid"; then
+        producer_status=0
+    else
+        producer_status=$?
+    fi
+    rm -f "$fifo"
+    [ "$parser_status" -eq 0 ] && [ "$producer_status" -eq 0 ]
 }
 
 write_meta() { # pasangan key=value lewat argumen
@@ -154,6 +284,11 @@ done
 
 [ "$any_soa" -eq 1 ] || bump_failure probe-failed "tidak ada master yang menjawab SOA $ZONE"
 
+# Jangan memilih sembarang replika bila master yang merespons mengiklankan serial
+# berbeda; menunggu konsistensi lebih aman daripada meminta delta ke master stale.
+serial_versions=$(printf '%s\n' "$status_lines" | awk -F'|' '$2 == 1 { print $3 }' | LC_ALL=C sort -u | wc -l | tr -d ' ')
+[ "$serial_versions" -le 1 ] || bump_failure serial-disagreement "master Komdigi mengiklankan serial berbeda"
+
 log "SOA $ZONE: serial=$chosen_serial master=$chosen (rtt ${chosen_rtt:-?} ms)"
 
 previous=""
@@ -161,7 +296,7 @@ previous=""
 applied_serial=""
 [ -s "$APPLIED_SERIAL" ] && applied_serial=$(sed -n '1p' "$APPLIED_SERIAL")
 
-if [ "$chosen_serial" = "$previous" ] && [ "$chosen_serial" = "$applied_serial" ]; then
+if [ "$FULL_SYNC" != "1" ] && [ "$chosen_serial" = "$previous" ] && [ "$chosen_serial" = "$applied_serial" ]; then
     # Isi sudah terpasang. Tetap uji izin AXFR semua master supaya status kedua IP
     # terlihat di dashboard, tanpa mentransfer zona penuh.
     final=""
@@ -189,8 +324,13 @@ if [ "$chosen_serial" = "$previous" ] && [ "$chosen_serial" = "$applied_serial" 
         "failures=0" \
         "domains=$(wc -l < "$STATE/komdigi.list" 2>/dev/null || echo 0)" \
         "sha256=${sha:-}" \
+        "trigger=$TRIGGER" \
         "finished_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
     log "serial tidak berubah ($chosen_serial), tidak ada transfer"
+    # Tetap catat di Activity log supaya siklus 15 menit terlihat di dashboard
+    # walau tidak ada transfer (sebelumnya hanya stdout/journal yang terisi).
+    activity_event komdigi_sync success "Cek serial Komdigi $chosen_serial: tidak berubah" \
+        "master=$chosen trigger=$TRIGGER rtt=${chosen_rtt:-?}"
     exit 0
 fi
 
@@ -200,7 +340,10 @@ fi
 # penuh (RFC 1995) — jalur itu tetap ditangani di bawah.
 APEX="$STATE/komdigi.apex"
 transfer_mode=$TRANSFER
-if [ "$transfer_mode" = "ixfr" ]; then
+if [ "$FULL_SYNC" = "1" ]; then
+    transfer_mode=axfr
+    log "mode --full: rekonsiliasi penuh, AXFR dipaksa (gerbang serial dilewati)"
+elif [ "$transfer_mode" = "ixfr" ]; then
     case "$applied_serial" in
         ''|*[!0-9]*) transfer_mode=axfr ;;
     esac
@@ -212,92 +355,75 @@ counted="$INGEST.count"
 all_names="$STATE/.xfer.all"
 del_names="$STATE/.xfer.del"
 add_names="$STATE/.xfer.add"
+ops_names="$STATE/.xfer.ops"
 soa_count_file="$STATE/.xfer.soa"
 
 for master in $masters; do
     serial=$(soa_serial "$master" || true)
     [ -n "$serial" ] || continue
-    rm -f "$all_names" "$del_names" "$add_names" "$soa_count_file"
-    # awk hanya membuat file tujuan saat ada baris yang ditulis; sentuh dulu supaya
-    # `cat` pada daftar tambah yang kosong (delta tanpa penambahan) tidak gagal.
-    : > "$all_names"; : > "$del_names"; : > "$add_names"
+    if [ "$serial" != "$chosen_serial" ]; then
+        log "serial master $master berubah sejak probe ($chosen_serial -> $serial), master dilewati"
+        continue
+    fi
+    rm -f "$all_names" "$del_names" "$add_names" "$ops_names" "$ops_names.final" \
+        "$soa_count_file" "$soa_count_file.rec" "$soa_count_file.kind" "$STATE/.soa.err"
+    : > "$all_names"; : > "$del_names"; : > "$add_names"; : > "$ops_names"
 
     if [ "$transfer_mode" = "ixfr" ]; then
         log "IXFR $ZONE dari $master (dari serial $applied_serial ke $serial)"
         query="IXFR=$applied_serial"
-        started=$(date +%s)
-        "$DIG" +noidnout +time=5 +tries=1 @"$master" "$ZONE" "$query" 2>"$STATE/.soa.err" \
-            | awk -v suffix=".$ZONE." -v allf="$all_names" -v delf="$del_names" -v addf="$add_names" -v soaf="$soa_count_file" '
-                $4=="SOA" { soa++; next }
-                $4=="CNAME" {
-                    records++
-                    d=tolower($1)
-                    if (d ~ /^\*/) next
-                    if (length(d) > length(suffix) && substr(d, length(d)-length(suffix)+1) == suffix) {
-                        d=substr(d, 1, length(d)-length(suffix))
-                    }
-                    if (d == "") next
-                    print d >> allf
-                    if (soa >= 1) {
-                        # SOA ke-1,3,5... membuka daftar HAPUS; SOA ke-2,4... membuka daftar TAMBAH.
-                        if (soa % 2 == 1) print d >> delf
-                        else print d >> addf
-                    }
-                }
-                END { printf "%d\n", soa+0 > soaf; printf "%d\n", records+0 > (soaf ".rec") }
-            '
     else
         log "AXFR $ZONE dari $master (serial $serial)"
-        started=$(date +%s)
-        "$DIG" +noidnout +time=5 +tries=1 @"$master" "$ZONE" AXFR 2>"$STATE/.soa.err" \
-            | awk -v suffix=".$ZONE." -v allf="$all_names" -v soaf="$soa_count_file" '
-                $4=="SOA" { soa++ }
-                $4=="CNAME" {
-                    records++
-                    d=tolower($1)
-                    if (d ~ /^\*/) next
-                    if (length(d) > length(suffix) && substr(d, length(d)-length(suffix)+1) == suffix) {
-                        d=substr(d, 1, length(d)-length(suffix))
-                    }
-                    if (d != "") print d >> allf
-                }
-                END { printf "%d\n", soa+0 > soaf; printf "%d\n", records+0 > (soaf ".rec") }
-            '
+        query=AXFR
     fi
-
-    if [ -s "$STATE/.soa.err" ] && grep -qiE "failed|refused|timed out|communications error" "$STATE/.soa.err"; then
-        log "transfer dari $master melaporkan error: $(tr '\n' ' ' < "$STATE/.soa.err" | cut -c1-200)"
+    started=$(date +%s)
+    if ! parse_transfer "$master" "$serial" "$applied_serial" "$transfer_mode" "$query"; then
+        error_text=$(tr '\n' ' ' < "$STATE/.soa.err" 2>/dev/null | cut -c1-200)
+        log "transfer dari $master gagal atau framing/serial tidak valid${error_text:+: $error_text}"
         continue
     fi
     soa_seen=$(sed -n '1p' "$soa_count_file" 2>/dev/null | tr -cd '0-9')
     [ -n "$soa_seen" ] || soa_seen=0
+    transfer_kind=$(sed -n '1p' "$soa_count_file.kind" 2>/dev/null || true)
     finished=$(date +%s)
-    if [ ! -s "$all_names" ]; then
-        log "transfer dari $master tidak menghasilkan record, master dilewati"
+    if [ "$transfer_kind" = "axfr" ] && [ ! -s "$all_names" ]; then
+        log "transfer dari $master tidak menghasilkan CNAME, master dilewati"
         continue
     fi
 
-    if [ "$transfer_mode" = "ixfr" ] && [ "$soa_seen" -ge 3 ]; then
-        # Jawaban benar-benar delta: terapkan hapus/tambah ke salinan dasar.
+    if [ "$transfer_kind" = "ixfr" ]; then
+        # Jawaban delta tervalidasi lengkap: SOA lama membuka delete, SOA baru add.
         deletes=$(wc -l < "$del_names" 2>/dev/null || echo 0)
         adds=$(wc -l < "$add_names" 2>/dev/null || echo 0)
         log "IXFR selesai: soa=$soa_seen hapus=$deletes tambah=$adds detik=$((finished - started))"
         records=$adds
-        if [ -s "$del_names" ]; then
-            if ! awk 'FILENAME==ARGV[1] { del[$0]=1; next } !($0 in del) { print }' \
-                    "$del_names" "$APEX" > "$INGEST.tmp"; then
+        # Terapkan delta berurutan sesuai urutan IXFR (delta tertua dulu).
+        # Satu nama bisa ditambah lalu dihapus (atau sebaliknya) dalam batch
+        # yang sama; hanya operasi TERAKHIR yang menentukan status akhirnya.
+        # Versi lama menggabungkan semua hapus lalu semua tambah, sehingga
+        # nama yang dihapus di delta terakhir tetap "hidup" (mis. google.com
+        # pada batch 26121103->26122105).
+        if [ -s "$ops_names" ]; then
+            if ! awk '{ op[NR]=$0 } END { for (i=NR; i>=1; i--) { n=substr(op[i],2); if (seen[n]++) continue; print op[i] } }' \
+                    "$ops_names" > "$ops_names.final" \
+                || ! awk '
+                    FILENAME==ARGV[1] { op=substr($0,1,1); n=substr($0,2); if (op=="-") del[n]=1; else add[n]=1; next }
+                    { if (!($0 in del)) print }
+                    ' "$ops_names.final" "$APEX" > "$INGEST.tmp" \
+                || ! awk 'FILENAME==ARGV[1] { if (substr($0,1,1)=="+") print substr($0,2); next }' \
+                    "$ops_names.final" >> "$INGEST.tmp"; then
                 log "penerapan delta IXFR gagal, master $master dilewati"
-                rm -f "$INGEST.tmp"
+                rm -f "$INGEST.tmp" "$ops_names.final"
                 continue
             fi
         else
             cp "$APEX" "$INGEST.tmp"
         fi
-        if [ -s "$add_names" ]; then
-            cat "$add_names" >> "$INGEST.tmp"
-        fi
+    elif [ "$transfer_kind" = "nochange" ]; then
+        cp "$APEX" "$INGEST.tmp"
+        records=0
     else
-        # AXFR penuh (termasuk fallback dari IXFR): salinan dasar diganti total.
+        # AXFR penuh atau fallback IXFR: salinan dasar diganti total.
         records=$(sed -n '1p' "$soa_count_file.rec" 2>/dev/null | tr -cd '0-9')
         [ -n "$records" ] || records=0
         log "AXFR selesai: soa=$soa_seen records=$records detik=$((finished - started))"
@@ -331,7 +457,8 @@ for master in $masters; do
     break
 done
 
-rm -f "$all_names" "$del_names" "$add_names" "$soa_count_file" "$soa_count_file.rec"
+rm -f "$all_names" "$del_names" "$add_names" "$soa_count_file" "$soa_count_file.rec" \
+    "$ops_names" "$ops_names.final"
 
 [ -s "$INGEST" ] || bump_failure axfr-failed "transfer IXFR/AXFR gagal di semua master"
 
@@ -362,6 +489,11 @@ printf '%s\n' "$chosen_serial" > "$SERIAL_FILE"
 
 log "sha daftar=$sha applied=${previous_sha:-<belum ada>}"
 if [ -n "$previous_sha" ] && [ "$sha" = "$previous_sha" ]; then
+    # Hash cocok dengan data yang sudah aktif: delta valid, tetapi daftar efektif
+    # tidak berubah. Barukan serial dasar hanya setelah pemeriksaan ini.
+    printf '%s\n' "$chosen_serial" > "$APPLIED_SERIAL"
+    printf '%s\n' "$sha" > "$APPLIED_SHA"
+    date -u +%Y-%m-%dT%H:%M:%SZ > "$APPLIED_AT"
     printf '%s\n' "0" > "$FAILCOUNT"
     [ -s "$STATE/.apex.pending" ] && mv "$STATE/.apex.pending" "$APEX"
     write_meta \
@@ -374,6 +506,7 @@ if [ -n "$previous_sha" ] && [ "$sha" = "$previous_sha" ]; then
         "domains=$domains" \
         "sha256=$sha" \
         "result=content-unchanged" \
+        "trigger=$TRIGGER" \
         "status=ok" \
         "failures=0" \
         "finished_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
@@ -414,6 +547,7 @@ if DBDIR="$DBDIR" "$UPDATE_SCRIPT" --ingest=komdigi --build-only; then
         "domains=$domains" \
         "sha256=$sha" \
         "result=updated" \
+        "trigger=$TRIGGER" \
         "status=ok" \
         "failures=0" \
         "finished_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)"

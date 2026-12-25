@@ -1,0 +1,23 @@
+[Unit]
+Description=Rekonsiliasi penuh daftar Komdigi (AXFR paksa; harian atau dari dashboard)
+StartLimitIntervalSec=0
+After=network-online.target dnstrust-unbound.service
+Wants=network-online.target
+Requires=dnstrust-unbound.service
+
+[Service]
+Type=oneshot
+# Unit ini dipakai dua jalur: timer harian dnstrust-komdigi-full.timer dan
+# tombol "Sinkron penuh (AXFR)" di dashboard. --full melewati gerbang serial
+# sehingga daftar dibandingkan ulang dengan zona master (deteksi drift),
+# lalu rebuild CDB hanya bila isinya berbeda.
+ExecStart=/usr/local/sbin/dnstrust-komdigi-sync --full
+# AXFR ±312 MB / 2-3 menit termasuk ingest + blcreate; 20 menit beri ruang.
+TimeoutStartSec=20min
+UMask=0027
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
+
+[Install]
+WantedBy=multi-user.target

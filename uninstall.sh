@@ -52,6 +52,8 @@ for path in \
     /etc/systemd/system/unbound-blacklist-update.timer.d \
     /etc/systemd/system/dnstrust-komdigi-sync.service \
     /etc/systemd/system/dnstrust-komdigi-sync.timer \
+    /etc/systemd/system/dnstrust-komdigi-full.service \
+    /etc/systemd/system/dnstrust-komdigi-full.timer \
     /etc/systemd/system/unbound-blacklist-manual.service \
     /etc/systemd/system/dnstrust-alias-resolver.service \
     /etc/systemd/system/dnstrust-admin.service \
@@ -75,6 +77,7 @@ for unit in \
     unbound-blacklist-update.timer unbound-blacklist-update.service \
     unbound-blacklist-manual.service \
     dnstrust-komdigi-sync.timer dnstrust-komdigi-sync.service \
+    dnstrust-komdigi-full.timer dnstrust-komdigi-full.service \
     dnstrust-alias-resolver.service nftables.service \
     rtbh-app.service rtbh-bird.service; do
     systemctl disable --now "$unit" 2>/dev/null || true

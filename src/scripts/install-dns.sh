@@ -37,6 +37,8 @@ for required in \
     komdigi-masters.conf \
     dnstrust-komdigi-sync.service \
     dnstrust-komdigi-sync.timer \
+    dnstrust-komdigi-full.service \
+    dnstrust-komdigi-full.timer \
     dnstrust-alias-resolver dnstrust-alias-resolver.service \
     unbound.conf \
     module-config.conf \
@@ -229,6 +231,8 @@ install -o root -g root -m 0644 "$(artifact_path unbound-blacklist-manual.servic
 install -o root -g root -m 0644 "$(artifact_path unbound-blacklist-update.timer)" /etc/systemd/system/unbound-blacklist-update.timer
 install -o root -g root -m 0644 "$(artifact_path dnstrust-komdigi-sync.service)" /etc/systemd/system/dnstrust-komdigi-sync.service
 install -o root -g root -m 0644 "$(artifact_path dnstrust-komdigi-sync.timer)" /etc/systemd/system/dnstrust-komdigi-sync.timer
+install -o root -g root -m 0644 "$(artifact_path dnstrust-komdigi-full.service)" /etc/systemd/system/dnstrust-komdigi-full.service
+install -o root -g root -m 0644 "$(artifact_path dnstrust-komdigi-full.timer)" /etc/systemd/system/dnstrust-komdigi-full.timer
 # Stamp Persistent=true dari versi lama harus dibuang: saat boot systemd membacanya
 # lalu membuang OnBootSec, dan tanpa aktivasi service OnUnitActiveSec tidak punya
 # basis -> timer berakhir active (elapsed), NextElapseUSecMonotonic=infinity.
@@ -308,6 +312,10 @@ if systemctl show dnstrust-komdigi-sync.timer -p NextElapseUSecMonotonic --value
     echo "WARN: timer Komdigi belum punya jadwal berikutnya; memicu satu sinkronisasi." >&2
     systemctl start --no-block dnstrust-komdigi-sync.service
 fi
+# Rekonsiliasi penuh harian (AXFR paksa) untuk mendeteksi drift daftar; juga
+# unit yang dipicu tombol "Sinkron penuh (AXFR)" di dashboard.
+systemctl enable --now dnstrust-komdigi-full.timer
+systemctl restart dnstrust-komdigi-full.timer
 # Instalasi/upgrade baru: tanpa cache Komdigi, CDB tidak bisa dibangun ulang
 # (guard jumlah domain menolak daftar yang hanya berisi feed lain).
 if test ! -s /var/lib/dnstrust/sources/komdigi.list; then

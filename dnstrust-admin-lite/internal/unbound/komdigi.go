@@ -102,6 +102,8 @@ type KomdigiStatus struct {
 	// Transfer menunjukkan metode pengambilan data terakhir: ixfr (delta) atau axfr.
 	Transfer       string                `json:"transfer"`
 	Result         string                `json:"result"`
+	// Trigger: tick (sync 15 menit) atau full (rekonsiliasi harian / tombol dashboard).
+	Trigger        string                `json:"trigger"`
 	Status         string                `json:"status"`
 	Failures       int                   `json:"failures"`
 	Domains        int                   `json:"domains"`
@@ -151,6 +153,7 @@ func (m *Manager) KomdigiStatus() KomdigiStatus {
 	}
 	status.Transfer = meta["transfer"]
 	status.Result = meta["result"]
+	status.Trigger = meta["trigger"]
 	if value := meta["status"]; value != "" {
 		status.Status = value
 	}

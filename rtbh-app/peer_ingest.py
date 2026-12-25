@@ -57,11 +57,32 @@ MERGE = os.environ.get("RTBH_PEER_INGEST_MERGE", "1") == "1"
 REJECT_AGGREGATE = os.environ.get("RTBH_PEER_INGEST_REJECT_AGGREGATE", "1") == "1"
 MERGE_SOURCE = os.environ.get("RTBH_PEER_INGEST_SOURCE", "RTBH_PDN")
 
+
+def _env_int(name, default, lo, hi):
+    try:
+        value = int(os.environ.get(name, str(default)))
+    except (TypeError, ValueError):
+        return default
+    return value if lo <= value <= hi else default
+
+
+# Pengaman penurunan jumlah prefix (analog MAX_SHRINK_PERCENT di updater DNS):
+# tolak apply bila himpunan baru < (100 - X)% dari isi sumber saat ini, supaya
+# pembacaan birdc yang gagal/parsial atau peer yang tiba-tiba hanya mengumumkan
+# sebagian kecil tidak langsung menarik blokir massal. 0 = nonaktif.
+MAX_SHRINK_PERCENT = _env_int("RTBH_PEER_INGEST_MAX_SHRINK_PERCENT", 20, 0, 99)
+# Guard hanya berlaku bila isi lama >= nilai ini (bootstrap awal tetap jalan).
+SHRINK_MIN_BASE = _env_int("RTBH_PEER_INGEST_SHRINK_MIN_BASE", 1000, 0, 10**9)
+
 _ROUTE_RE = re.compile(r"^([0-9a-fA-F:.]+/\d+)\s")
 
 # Status run terakhir (dipakai /api/v1/health)
 LAST_RUN: dict = {"at": None, "status": None, "targets": [], "added": 0, "deleted": 0,
                   "skipped": [], "error": None}
+
+# Peringatan guard yang sudah ditulis, supaya WARNING tidak diulang tiap 60 detik
+# selama kondisi yang sama berlangsung.
+_LAST_GUARD: dict = {}
 
 
 def protocol_name(peer_name):
@@ -87,6 +108,35 @@ def split_host_prefixes(prefixes):
         else:
             aggregates.add(text)
     return host, aggregates
+
+
+def _warn_once(key, message):
+    """Tulis WARNING (system_logs + stdout) hanya saat pesan berubah."""
+    if _LAST_GUARD.get(key) == message:
+        return
+    _LAST_GUARD[key] = message
+    write_log("WARNING", "Ingest Peer", message)
+    print(f"[ingest] {message}")
+
+
+def _clear_warn(key):
+    _LAST_GUARD.pop(key, None)
+
+
+def shrink_exceeded(previous, new, max_percent=None, min_base=None):
+    """True bila `new` turun melebihi ambang dari `previous` (persen)."""
+    pct = MAX_SHRINK_PERCENT if max_percent is None else max_percent
+    base = SHRINK_MIN_BASE if min_base is None else min_base
+    if pct <= 0 or base <= 0 or previous < base or previous <= 0:
+        return False
+    minimum = previous * (100 - pct) // 100
+    return new < minimum
+
+
+def _source_count(cur, source):
+    cur.execute("SELECT count(*) FROM blackhole_sources WHERE feed_name = %s", (source,))
+    row = cur.fetchone()
+    return int(row[0]) if row else 0
 
 
 def report_aggregates(source, aggregates, total):
@@ -139,14 +189,19 @@ def _protocol_state(proto):
 
 
 def read_prefixes(proto):
-    """Semua prefix yang diumumkan satu protokol peer (tanpa filter community)."""
+    """Semua prefix yang diumumkan satu protokol peer (tanpa filter community).
+
+    Return set prefix, atau None bila birdc gagal/timeout. Error dibedakan dari
+    himpunan kosong supaya kegagalan baca sementara tidak dianggap "peer tidak
+    mengumumkan apa pun" lalu menghapus prefix milik peer itu dari union.
+    """
     try:
         out = subprocess.check_output(
             [BIRDC, "-s", SOCKET, "show", "route", "protocol", proto],
             stderr=subprocess.STDOUT, timeout=60).decode()
     except subprocess.SubprocessError as exc:
         print(f"[ingest] gagal baca {proto}: {exc}")
-        return set()
+        return None
     prefixes = set()
     for line in out.splitlines():
         match = _ROUTE_RE.match(line)
@@ -208,7 +263,8 @@ def sync(apply=True):
     cur = conn.cursor()
     result = {"at": started.isoformat(timespec="seconds"), "status": None, "targets": [],
               "added": 0, "deleted": 0, "skipped": [], "error": None,
-              "reject_aggregate": REJECT_AGGREGATE, "aggregates": 0}
+              "reject_aggregate": REJECT_AGGREGATE, "aggregates": 0,
+              "read_errors": [], "shrink_rejected": [], "union_size": None}
 
     try:
         targets = discover_targets(cur)
@@ -238,6 +294,10 @@ def sync(apply=True):
                 result["skipped"].append(f"{source}: state {state}")
                 continue
             prefixes = read_prefixes(proto)
+            if prefixes is None:
+                result["skipped"].append(f"{source}: gagal baca rute")
+                result["read_errors"].append(source)
+                continue
             if not prefixes:
                 result["skipped"].append(f"{source}: tidak ada prefix")
                 continue
@@ -271,16 +331,39 @@ def sync(apply=True):
                           f"gabungan {len(union)} prefix melebihi batas {MAX_PREFIX} — dilewati")
                 result["skipped"].append(f"gabungan: {len(union)} > batas {MAX_PREFIX}")
                 union = set()
-            if union:
-                if not apply:
-                    cur.execute("SELECT prefix FROM blackhole_sources WHERE feed_name = %s", (MERGE_SOURCE,))
-                    current = {row["prefix"] for row in cur.fetchall()}
-                    add, minus = len(union - current), len(current - union)
-                    result["added"] += add
-                    result["deleted"] += minus
-                    print(f"[dry-run] {MERGE_SOURCE}: bird={len(union)} db={len(current)} tambah={add} hapus={minus}"
-                          f" (up: {', '.join(result['up']) or '-'} | down: {', '.join(result['down']) or '-'})")
+            result["union_size"] = len(union)
+            if not union:
+                # Jangan pernah menebak: daftar lama dipertahankan supaya flap sesi
+                # tidak menarik blokir massal, tetapi status dibuat eksplisit
+                # (bukan "ok") + WARNING sekali agar kondisi macet ini terlihat.
+                result["status"] = "empty-kept"
+                _warn_once("empty-merged",
+                           f"gabungan peer kosong (up: {', '.join(result['up']) or '-'} | "
+                           f"down: {', '.join(result['down']) or '-'} | "
+                           f"gagal baca: {', '.join(result['read_errors']) or '-'}) — "
+                           f"daftar lama dipertahankan (perlu dicek manual)")
+            elif not apply:
+                cur.execute("SELECT prefix FROM blackhole_sources WHERE feed_name = %s", (MERGE_SOURCE,))
+                current = {row["prefix"] for row in cur.fetchall()}
+                add, minus = len(union - current), len(current - union)
+                result["added"] += add
+                result["deleted"] += minus
+                print(f"[dry-run] {MERGE_SOURCE}: bird={len(union)} db={len(current)} tambah={add} hapus={minus}"
+                      f" (up: {', '.join(result['up']) or '-'} | down: {', '.join(result['down']) or '-'})")
+            else:
+                previous_count = _source_count(cur, MERGE_SOURCE)
+                if shrink_exceeded(previous_count, len(union)):
+                    result["status"] = "shrink-rejected"
+                    result["shrink_rejected"].append(MERGE_SOURCE)
+                    _warn_once("shrink",
+                               f"gabungan {len(union)} prefix < {100 - MAX_SHRINK_PERCENT}% dari "
+                               f"{previous_count} yang terpasang — apply dilewati "
+                               f"(RTBH_PEER_INGEST_MAX_SHRINK_PERCENT={MAX_SHRINK_PERCENT}; "
+                               f"up: {', '.join(result['up']) or '-'} | "
+                               f"down: {', '.join(result['down']) or '-'})")
                 else:
+                    _clear_warn("empty-merged")
+                    _clear_warn("shrink")
                     added, deleted = crawler.apply_prefix_set(cur, MERGE_SOURCE, union)
                     result["added"] += added
                     result["deleted"] += deleted
@@ -299,6 +382,16 @@ def sync(apply=True):
                     result["deleted"] += minus
                     print(f"[dry-run] {source}: bird={len(prefixes)} db={len(current)} tambah={add} hapus={minus}")
                     continue
+                previous_count = _source_count(cur, source)
+                if shrink_exceeded(previous_count, len(prefixes)):
+                    result["status"] = "shrink-rejected"
+                    result["shrink_rejected"].append(source)
+                    _warn_once("shrink:" + source,
+                               f"sumber {source}: {len(prefixes)} prefix < {100 - MAX_SHRINK_PERCENT}% dari "
+                               f"{previous_count} yang terpasang — apply dilewati "
+                               f"(RTBH_PEER_INGEST_MAX_SHRINK_PERCENT={MAX_SHRINK_PERCENT})")
+                    continue
+                _clear_warn("shrink:" + source)
                 added, deleted = crawler.apply_prefix_set(cur, source, prefixes)
                 result["added"] += added
                 result["deleted"] += deleted
@@ -312,7 +405,8 @@ def sync(apply=True):
             result["status"] = "dry_run"
             print(f"[dry-run] total tambah={result['added']} hapus={result['deleted']}")
         else:
-            result["status"] = "ok"
+            if result["status"] is None:
+                result["status"] = "ok"
             if changed:
                 import core
 
@@ -321,7 +415,19 @@ def sync(apply=True):
                 write_log("SUCCESS" if synced else "ERROR", "Ingest Peer",
                           f"peer accept-all: +{result['added']} / -{result['deleted']} prefix "
                           f"(BIRD sync {'ok' if synced else 'GAGAL'})")
-            print(f"[ingest] selesai: +{result['added']} / -{result['deleted']} "
+            else:
+                # Retry sync BIRD yang tertunda: bila `birdc configure` gagal
+                # setelah DB berubah, siklus berikutnya tidak melihat perubahan
+                # (union == DB) sehingga tanpa ini BIRD bisa tertinggal.
+                import core
+
+                if core.bird_sync_pending():
+                    synced = core.sync_bird()
+                    result["synced"] = synced
+                    result["bird_retry"] = True
+                    write_log("SUCCESS" if synced else "ERROR", "Ingest Peer",
+                              f"retry sync BIRD tertunda: {'ok' if synced else 'GAGAL'}")
+            print(f"[ingest] selesai: {result['status']} +{result['added']} / -{result['deleted']} "
                   f"dari {len(targets)} peer (skip {len(result['skipped'])})")
     except Exception as exc:  # noqa: BLE001 - dicatat ke log sistem
         conn.rollback()

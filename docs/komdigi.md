@@ -44,7 +44,9 @@ menjalankan satu siklus setiap 15 menit:
    Alamat master dikelola dari dashboard **Blacklist synchronization → Komdigi AXFR** dan
    sengaja tidak ditulis di dokumentasi ini; minta daftar master resmi ke Komdigi atau lihat
    berkas tersebut di server yang sudah terpasang;
-2. bila serial sama dengan yang terpasang, selesai tanpa transfer apa pun;
+2. bila serial sama dengan yang terpasang, selesai tanpa transfer apa pun; siklus
+   tetap dicatat di Activity log (`Cek serial Komdigi <serial>: tidak berubah`) supaya
+   jadwal 15 menit terlihat di dashboard;
 3. bila berubah, zona diambil lewat **IXFR** dari serial yang kita pegang
    (delta; terukur 1 record/1 detik). Bila master tidak punya journal untuk
    serial itu, jawabannya otomatis berupa **AXFR** penuh (±312 MB, 90–115 detik);
@@ -57,6 +59,29 @@ Salinan dasar untuk IXFR disimpan di `/var/lib/dnstrust/sources/komdigi.apex`
 kedua master tidak bisa dihubungi, CDB lama tetap melayani dan status ditandai
 `degraded` di dashboard (setelah 3 siklus gagal). Status juga menampilkan metode
 transfer terakhir (`ixfr`/`axfr`).
+
+### Rekonsiliasi penuh harian + tombol manual
+
+Gerbang serial saja tidak bisa mendeteksi drift (daftar lokal berbeda dari zona
+master tanpa perubahan serial). Untuk itu tersedia mode `--full` di
+`dnstrust-komdigi-sync`:
+
+- `dnstrust-komdigi-full.timer` menjalankan `dnstrust-komdigi-sync --full` sekali
+  sehari pukul 02:30 waktu lokal (`RandomizedDelaySec=600`, `Persistent=true`
+  supaya jadwal yang terlewat saat server mati dikejar setelah boot). Mode ini
+  melewati gerbang serial, memaksa AXFR penuh (±312 MB, 2–3 menit), dan menunggu
+  lock hingga 15 menit bila bertabrakan dengan siklus 15 menit.
+- Tombol **Sinkron penuh (AXFR)** di kartu Komdigi AXFR memicu unit yang sama
+  (`POST /api/komdigi/full-axfr` → `systemctl start --no-block
+  dnstrust-komdigi-full.service`). UI menunggu sampai `finished_at` berubah dan
+  meta mencatat `trigger=full`; klik saat unit masih aktif tidak mengantrekan
+  run kedua.
+- Hasil AXFR dibandingkan dengan daftar aktif lewat sha256: bila sama,
+  `result=content-unchanged` dan CDB tidak di-rebuild; bila berbeda, jalur
+  ingest + blcreate + hot-remap biasa berjalan sehingga entri hantu hilang dan
+  entri yang tertinggal ikut masuk. `komdigi.meta` mencatat `trigger=tick|full`.
+- Hasil transfer tetap divalidasi seperti biasa (guard jumlah minimum, penyusutan
+  95%, validasi TLD); kegagalan tidak mengubah CDB aktif.
 
 Master bisa diubah dari dashboard (**Blacklist synchronization → Komdigi AXFR**)
 dan disimpan ke `/etc/unbound/komdigi-masters.conf`. Halaman yang sama

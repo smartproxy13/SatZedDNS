@@ -151,7 +151,7 @@
                 <div class="field"><label for="komdigiMasters">Master BIND9</label><p>Satu alamat per baris, maksimal 4. Daftar ini juga dibaca dnstrust-komdigi-sync.</p><textarea id="komdigiMasters" rows="3" spellcheck="false" placeholder="139.255.196.202&#10;182.23.79.202"></textarea></div>
                 <div class="table-scroll"><table class="metrics-table lite-table"><thead><tr><th>Master</th><th>SOA</th><th>Serial</th><th>RTT</th><th>Izin AXFR</th><th>AXFR penuh</th><th>Keterangan</th></tr></thead><tbody id="komdigiMasterRows"><tr><td colspan="7">Memuat…</td></tr></tbody></table></div>
                 <div id="komdigiTestResult" class="lite-note" hidden></div>
-                <footer><span>Menyimpan master langsung memicu satu siklus sinkronisasi.</span><div class="form-actions"><button id="komdigiTest" class="button subtle" type="button">Uji AXFR/IXFR</button><button id="komdigiRefresh" class="button subtle" type="button">Refresh status</button><button class="button primary" type="submit">Simpan master</button></div></footer>
+                <footer><span>Menyimpan master langsung memicu satu siklus sinkronisasi. Sinkron penuh (AXFR) berjalan otomatis tiap hari pukul 02:30.</span><div class="form-actions"><button id="komdigiTest" class="button subtle" type="button">Uji AXFR/IXFR</button><button id="komdigiFull" class="button subtle" type="button" title="Rekonsiliasi penuh: unduh ulang zona via AXFR sekarang (±2–3 menit)">Sinkron penuh (AXFR)</button><button id="komdigiRefresh" class="button subtle" type="button">Refresh status</button><button class="button primary" type="submit">Simpan master</button></div></footer>
               </form>
             </article>
 
