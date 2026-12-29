@@ -265,9 +265,9 @@
                   <span id="nftablesUnitState" class="lite-note">—</span>
                 </div>
                 <form id="nftablesForm">
-                  <div class="lite-note" id="nftablesMode"><strong>Default policy: drop</strong> — hanya port TCP/UDP di daftar + ICMP yang diizinkan; semua port lain ditolak. Rate limiting per IP memakai meter dinamis; IP yang melampaui batas masuk set <code>ban_tcp/ban_udp/ban_icmp</code> sementara dan dicatat di Activity log. Trafik pelanggan ke IP publik yang di-hijack (alias resolver) tidak dihitung kecuali DNS di port UDP/TCP 53.</div>
+                  <div class="lite-note" id="nftablesMode"><strong>Default policy: accept</strong> — semua port aktif di host diizinkan (rate limiting per IP tetap aktif). Pilih <code>drop</code> untuk allowlist: hanya port TCP/UDP di daftar + ICMP yang diizinkan, port lain ditolak. IP yang melampaui batas masuk set <code>ban_tcp/ban_udp/ban_icmp</code> sementara dan dicatat di Activity log. Trafik pelanggan ke IP publik yang di-hijack (alias resolver) tidak dihitung kecuali DNS di port UDP/TCP 53.</div>
                   <div class="lite-form-grid">
-                    <div class="field"><label for="nftPolicy">Default policy input</label><select id="nftPolicy"><option value="drop">drop — hanya port di daftar yang diizinkan</option><option value="accept">accept — izinkan semua port aktif di host</option></select><p>Dengan <code>drop</code>, pastikan SSH (2244), dashboard (9080), DNS (53), BGP (179) tetap ada di daftar port TCP/UDP di bawah.</p></div>
+                    <div class="field"><label for="nftPolicy">Default policy input</label><select id="nftPolicy"><option value="accept">accept — izinkan semua port aktif di host</option><option value="drop">drop — hanya port di daftar yang diizinkan</option></select><p>Dengan <code>drop</code>, pastikan SSH (2244), dashboard (9080), DNS (53), BGP (179) tetap ada di daftar port TCP/UDP di bawah.</p></div>
                   </div>
                   <div class="lite-form-grid">
                     <div class="field"><label for="nftTcpRate">TCP koneksi baru (SYN) / menit / IP</label><input id="nftTcpRate" type="number" min="0" max="100000" step="1" value="60"><p>0 = nonaktif. Mencakup SSH, dashboard 9080, DNS TCP.</p></div>

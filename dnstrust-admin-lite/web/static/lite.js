@@ -400,7 +400,7 @@
       $('nftExempt').value = (s.exempt_cidrs || []).join('\n');
       $('nftTcpPorts').value = (s.tcp_ports ?? [53, 179, 2244, 9080]).join(', ');
       $('nftUdpPorts').value = (s.udp_ports ?? [53]).join(', ');
-      $('nftPolicy').value = s.default_policy || 'drop';
+      $('nftPolicy').value = s.default_policy || 'accept';
       $('nftablesPath').textContent = view.path || '/etc/nftables.conf';
       $('nftablesContent').value = view.content || '';
       const active = view.service === 'active';
@@ -464,7 +464,7 @@
         icmp_per_second: Number($('nftIcmpRate')?.value) || 0,
         icmp_burst: Number($('nftIcmpBurst')?.value) || 0,
         ban_timeout_minutes: Number($('nftBanTimeout')?.value) || 15,
-        default_policy: $('nftPolicy')?.value || 'drop',
+        default_policy: $('nftPolicy')?.value || 'accept',
         exempt_cidrs: ($('nftExempt')?.value || '').split(/\r?\n/).map(line => line.trim()).filter(Boolean),
         tcp_ports: parsePortList($('nftTcpPorts')?.value, 'Port TCP'),
         udp_ports: parsePortList($('nftUdpPorts')?.value, 'Port UDP'),

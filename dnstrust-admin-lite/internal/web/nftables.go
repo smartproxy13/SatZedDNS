@@ -35,8 +35,8 @@ type NftablesSettings struct {
 	ICMPBurst         int      `json:"icmp_burst"`
 	BanTimeoutMinutes int      `json:"ban_timeout_minutes"` // durasi IP dibanned setelah melampaui batas
 	ExemptCIDRs       []string `json:"exempt_cidrs"`        // CIDR yang tidak kena rate limit
-	// Default policy untuk chain input: "drop" (hanya port di daftar yang
-	// diizinkan; default) atau "accept" (izinkan semua port aktif di host).
+	// Default policy untuk chain input: "accept" (izinkan semua port aktif
+	// di host; default) atau "drop" (hanya port di daftar yang diizinkan).
 	DefaultPolicy string `json:"default_policy"`
 	// Port tujuan yang dibatasi/diizinkan. Kosong = semua port protokol itu.
 	TCPPorts []int `json:"tcp_ports"`
@@ -53,7 +53,7 @@ func defaultNftablesSettings() NftablesSettings {
 		ICMPBurst:         5,
 		BanTimeoutMinutes: 15,
 		ExemptCIDRs:       []string{"127.0.0.0/8", "::1/128"},
-		DefaultPolicy:     "drop",
+		DefaultPolicy:     "accept",
 		TCPPorts:          []int{53, 179, 2244, 9080},
 		UDPPorts:          []int{53},
 	}
@@ -97,7 +97,7 @@ func (s *Server) loadNftablesSettings() NftablesSettings {
 		settings.UDPPorts = []int{53}
 	}
 	if settings.DefaultPolicy == "" {
-		settings.DefaultPolicy = "drop"
+		settings.DefaultPolicy = "accept"
 	}
 	return settings
 }
@@ -201,7 +201,7 @@ func validateNftablesSettings(settings *NftablesSettings) error {
 	}
 	settings.ExemptCIDRs = clean
 	if settings.DefaultPolicy == "" {
-		settings.DefaultPolicy = "drop"
+		settings.DefaultPolicy = "accept"
 	}
 	if settings.DefaultPolicy != "drop" && settings.DefaultPolicy != "accept" {
 		return fmt.Errorf("default_policy harus 'drop' atau 'accept'")
@@ -327,8 +327,8 @@ func renderNftablesWithAliases(settings NftablesSettings, aliasIPs []string) str
 	var b strings.Builder
 	w := func(format string, args ...any) { fmt.Fprintf(&b, format, args...) }
 	policy := settings.DefaultPolicy
-	if policy != "accept" {
-		policy = "drop"
+	if policy != "drop" {
+		policy = "accept"
 	}
 	dropMode := policy == "drop"
 	w("#!/usr/sbin/nft -f\n")
@@ -464,18 +464,12 @@ func renderNftablesWithAliases(settings NftablesSettings, aliasIPs []string) str
 		}
 	}
 	if dropMode {
-		w("\t\t# Allowlist policy drop: ICMP error/NDP penting + echo ke host (bukan IP alias).\n")
-		w("\t\ticmp type { destination-unreachable, time-exceeded, parameter-problem } accept\n")
-		w("\t\ticmpv6 type { destination-unreachable, packet-too-big, time-exceeded, parameter-problem, nd-router-advert, nd-neighbor-solicit, nd-neighbor-advert } accept\n")
-		echoV4, echoV6 := "icmp type echo-request", "icmpv6 type echo-request"
-		if len(aliasV4) > 0 {
-			echoV4 += " ip daddr != { " + strings.Join(aliasV4, ", ") + " }"
-		}
-		if len(aliasV6) > 0 {
-			echoV6 += " ip6 daddr != { " + strings.Join(aliasV6, ", ") + " }"
-		}
-		w("\t\t%s accept\n", echoV4)
-		w("\t\t%s accept\n", echoV6)
+		w("		# Allowlist policy drop: ICMP error/NDP penting + echo (termasuk ke IP alias;\n")
+		w("		# rate limit echo tetap mengecualikan IP alias, jadi ping ke alias tidak di-ban).\n")
+		w("		icmp type { destination-unreachable, time-exceeded, parameter-problem } accept\n")
+		w("		icmpv6 type { destination-unreachable, packet-too-big, time-exceeded, parameter-problem, nd-router-advert, nd-neighbor-solicit, nd-neighbor-advert } accept\n")
+		w("		icmp type echo-request accept\n")
+		w("		icmpv6 type echo-request accept\n")
 		if len(settings.TCPPorts) > 0 {
 			w("\t\ttcp dport { %s } accept\n", joinPortNumbers(settings.TCPPorts))
 		} else {
@@ -959,7 +953,7 @@ func nftablesSettingsSummary(settings NftablesSettings) string {
 	}
 	policy := settings.DefaultPolicy
 	if policy == "" {
-		policy = "drop"
+		policy = "accept"
 	}
 	return fmt.Sprintf("policy=%s tcp=%d/m burst=%d ports=%s udp=%d/s burst=%d ports=%s icmp=%d/s burst=%d timeout=%dm exempt=%s",
 		policy,

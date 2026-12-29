@@ -79,7 +79,7 @@ func TestNftablesSaveWritesBackupAndFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !strings.Contains(string(onDisk), "limit rate over 77/minute burst 10 packets") ||
-		!strings.Contains(string(onDisk), "policy drop;") {
+		!strings.Contains(string(onDisk), "policy accept;") {
 		t.Fatalf("isi berkas nftables tidak sesuai:\n%s", onDisk)
 	}
 	info, err := os.Stat(server.cfg.NftablesConfig)
@@ -142,11 +142,9 @@ func TestRenderNftablesDefaultPolicyAcceptAndRateLimits(t *testing.T) {
 	out := renderNftables(defaultNftablesSettings())
 	for _, want := range []string{
 		"flush ruleset",
-		"type filter hook input priority filter; policy drop;",
-		"icmp type { destination-unreachable, time-exceeded, parameter-problem } accept",
-		"icmpv6 type { destination-unreachable, packet-too-big, time-exceeded, parameter-problem, nd-router-advert, nd-neighbor-solicit, nd-neighbor-advert } accept",
-		"tcp dport { 53, 179, 2244, 9080 } accept",
-		"udp dport { 53 } accept",
+		"type filter hook input priority filter; policy accept;",
+		"ip saddr @exempt_v4 accept",
+		"ip6 saddr @exempt_v6 accept",
 		"set exempt_v4", "127.0.0.0/8",
 		"set exempt_v6", "::1/128",
 		"set meter_tcp_v4", "set meter_tcp_v6",
@@ -169,15 +167,19 @@ func TestRenderNftablesDefaultPolicyAcceptAndRateLimits(t *testing.T) {
 		}
 	}
 	// Set rl_* adalah meter per IP; membership rule akan men-drop semua klien.
-	for _, forbidden := range []string{"ip saddr @rl_tcp_v4 drop", "ip6 saddr @rl_udp_v6 drop"} {
+	for _, forbidden := range []string{
+		"ip saddr @rl_tcp_v4 drop", "ip6 saddr @rl_udp_v6 drop",
+		"tcp dport { 53, 179, 2244, 9080 } accept",
+	} {
 		if strings.Contains(out, forbidden) {
-			t.Fatalf("ruleset memuat membership drop yang salah %q:\n%s", forbidden, out)
+			t.Fatalf("ruleset memuat aturan yang salah %q:\n%s", forbidden, out)
 		}
 	}
 }
 
 func TestRenderNftablesWithoutRateLimits(t *testing.T) {
 	settings := defaultNftablesSettings()
+	settings.DefaultPolicy = "drop"
 	settings.TCPNewPerMinute = 0
 	settings.UDPPerSecond = 0
 	settings.ICMPPerSecond = 0
@@ -202,21 +204,33 @@ func TestRenderNftablesWithoutRateLimits(t *testing.T) {
 
 // Trafik pelanggan ke IP publik yang di-hijack (8.8.8.8/1.1.1.1) ikut masuk
 // host; rate limit wajib dibatasi ke port layanan + ICMP ke IP non-alias.
+// Allowlist echo tetap menerima ping ke IP alias selama sumber tidak di-ban.
 func TestRenderNftablesScopesLimitsAndExcludesAliases(t *testing.T) {
-	out := renderNftablesWithAliases(defaultNftablesSettings(), []string{"8.8.8.8", "1.1.1.1", "2606:4700:4700::1111"})
+	settings := defaultNftablesSettings()
+	settings.DefaultPolicy = "drop"
+	out := renderNftablesWithAliases(settings, []string{"8.8.8.8", "1.1.1.1", "2606:4700:4700::1111"})
 	for _, want := range []string{
 		"icmp type echo-request ip daddr != { 1.1.1.1, 8.8.8.8 } ip saddr != @exempt_v4 update @meter_icmp_v4",
 		"icmpv6 type echo-request ip6 daddr != { 2606:4700:4700::1111 } ip6 saddr != @exempt_v6 update @meter_icmp_v6",
 		"meta l4proto udp udp dport { 53 } ip saddr != @exempt_v4 update @meter_udp_v4",
 		"tcp flags syn ct state new tcp dport { 53, 179, 2244, 9080 } ip saddr != @exempt_v4 update @meter_tcp_v4",
-		"icmp type echo-request ip daddr != { 1.1.1.1, 8.8.8.8 } accept",
+		"icmp type echo-request accept",
+		"icmpv6 type echo-request accept",
 		"tcp dport { 53, 179, 2244, 9080 } accept",
 	} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("ruleset tidak memuat %q:\n%s", want, out)
 		}
 	}
-	withoutAliases := renderNftables(defaultNftablesSettings())
+	for _, forbidden := range []string{
+		"icmp type echo-request ip daddr != { 1.1.1.1, 8.8.8.8 } accept",
+		"icmpv6 type echo-request ip6 daddr != { 2606:4700:4700::1111 } accept",
+	} {
+		if strings.Contains(out, forbidden) {
+			t.Fatalf("allowlist echo tidak boleh mengecualikan IP alias %q:\n%s", forbidden, out)
+		}
+	}
+	withoutAliases := renderNftables(settings)
 	if strings.Contains(withoutAliases, "daddr != ") {
 		t.Fatalf("tanpa alias seharusnya tidak ada daddr !=:\n%s", withoutAliases)
 	}
@@ -226,6 +240,7 @@ func TestRenderNftablesScopesLimitsAndExcludesAliases(t *testing.T) {
 // di luar 1..65535 ditolak.
 func TestNftablesPortListSettings(t *testing.T) {
 	settings := defaultNftablesSettings()
+	settings.DefaultPolicy = "drop"
 	settings.TCPPorts = []int{443, 22, 443}
 	settings.UDPPorts = []int{123, 53}
 	if err := validateNftablesSettings(&settings); err != nil {
@@ -245,6 +260,7 @@ func TestNftablesPortListSettings(t *testing.T) {
 	}
 	// Kosong = semua port (tanpa match dport).
 	allPorts := defaultNftablesSettings()
+	allPorts.DefaultPolicy = "drop"
 	allPorts.TCPPorts = []int{}
 	allPorts.UDPPorts = []int{}
 	if err := validateNftablesSettings(&allPorts); err != nil {
@@ -280,26 +296,26 @@ func TestNftablesPortListSettings(t *testing.T) {
 }
 
 func TestNftablesDefaultPolicyDropAndAccept(t *testing.T) {
-	if d := defaultNftablesSettings(); d.DefaultPolicy != "drop" {
-		t.Fatalf("default policy = %q, mau drop", d.DefaultPolicy)
+	if d := defaultNftablesSettings(); d.DefaultPolicy != "accept" {
+		t.Fatalf("default policy = %q, mau accept", d.DefaultPolicy)
 	}
 	settings := defaultNftablesSettings()
 	out := renderNftables(settings)
+	if !strings.Contains(out, "policy accept;") || strings.Contains(out, "tcp dport { 53, 179, 2244, 9080 } accept") {
+		t.Fatalf("render accept tidak sesuai: %s", out)
+	}
+	// Policy drop: allowlist eksplisit + ICMP echo untuk semua tujuan.
+	drop := defaultNftablesSettings()
+	drop.DefaultPolicy = "drop"
+	if err := validateNftablesSettings(&drop); err != nil {
+		t.Fatalf("policy drop ditolak: %v", err)
+	}
+	out = renderNftables(drop)
 	if !strings.Contains(out, "policy drop;") || !strings.Contains(out, "tcp dport { 53, 179, 2244, 9080 } accept") {
-		t.Fatalf("render drop tidak lengkap:\n%s", out)
+		t.Fatalf("policy drop tidak dirender: %s", out)
 	}
-	// Policy accept (perilaku lama) + exempt blanket accept.
-	accept := defaultNftablesSettings()
-	accept.DefaultPolicy = "accept"
-	if err := validateNftablesSettings(&accept); err != nil {
-		t.Fatalf("policy accept ditolak: %v", err)
-	}
-	out = renderNftables(accept)
-	if !strings.Contains(out, "policy accept;") {
-		t.Fatalf("policy accept tidak dirender:\n%s", out)
-	}
-	if strings.Contains(out, "tcp dport { 53, 179, 2244, 9080 } accept") {
-		t.Fatalf("mode accept tidak perlu allowlist eksplisit:\n%s", out)
+	if !strings.Contains(out, "icmp type echo-request accept") {
+		t.Fatalf("drop mode harus menerima echo ke semua tujuan: %s", out)
 	}
 	bad := defaultNftablesSettings()
 	bad.DefaultPolicy = "permit"
