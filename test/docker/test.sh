@@ -17,7 +17,10 @@ set -eu
 PROJECT_ROOT=$(CDPATH='' cd -- "$(dirname -- "$0")/../.." && pwd)
 IMAGE=${IMAGE:-dnstrust-test}
 CONTAINER=${CONTAINER:-dnstrust-test}
-ADMIN_PASSWORD=${ADMIN_PASSWORD:-DockerTest123}
+ADMIN_PASSWORD=${ADMIN_PASSWORD:-}
+if [ -z "$ADMIN_PASSWORD" ]; then
+    ADMIN_PASSWORD=$(openssl rand -base64 18 | tr -dc 'A-Za-z0-9' | cut -c1-16)
+fi
 KEEP=${KEEP:-0}
 
 cd "$PROJECT_ROOT/test/docker"
@@ -65,8 +68,8 @@ printf "%s\n" '\''local-zone: "legacy-override.example." whitelist'\'' > /etc/un
 '
 
 echo "==> Running install.sh"
-if ! docker exec "$CONTAINER" sh -c \
-    "cd /tmp/dnstrust-release && printf '%s\n' '$ADMIN_PASSWORD' | script -qec './install.sh' /dev/null"; then
+if ! docker exec -e ADMIN_PASSWORD="$ADMIN_PASSWORD" "$CONTAINER" sh -c \
+    'cd /tmp/dnstrust-release && printf "%s\n" "$ADMIN_PASSWORD" | script -qec "./install.sh" /dev/null'; then
     echo "install.sh FAILED" >&2
     docker logs --tail 50 "$CONTAINER" 2>&1 || true
     exit 1

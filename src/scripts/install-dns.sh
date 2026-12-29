@@ -32,6 +32,7 @@ for required in \
     libcdb.so.1 \
     update-blacklist.sh \
     komdigi-sync.sh \
+    pin-hagezi-feeds.sh \
     activity-log.sh \
     verify-firewall.sh \
     komdigi-masters.conf \
@@ -137,6 +138,9 @@ id dnstrust >/dev/null 2>&1 || \
 install -d -o root -g root -m 0755 /etc/unbound /etc/systemd/system
 install -d -o dnstrust -g dnstrust -m 0750 /etc/unbound/run /var/lib/dnstrust
 install -d -o dnstrust -g dnstrust -m 0750 /run/dnstrust
+# Berkas kendali script root (lock, stage, pending) wajib di direktori milik
+# root: user `dnstrust` tidak boleh bisa mengganti berkas di dalamnya.
+install -d -o root -g root -m 0700 /var/lib/dnstrust-root
 install -d -o root -g root -m 0755 /usr/local/bin /usr/local/sbin /usr/local/lib /usr/local/libexec
 
 install -o root -g root -m 0755 "$(artifact_path unbound)" /usr/local/sbin/unbound
@@ -147,6 +151,7 @@ install -o root -g root -m 0755 "$(artifact_path verify-dnstrust-hot-remap)" /us
 install -o root -g root -m 0755 "$(artifact_path blcreate)" /usr/local/bin/blcreate
 install -o root -g root -m 0755 "$(artifact_path update-blacklist.sh)" /usr/local/sbin/update-dnstrust-blacklist
 install -o root -g root -m 0755 "$(artifact_path komdigi-sync.sh)" /usr/local/sbin/dnstrust-komdigi-sync
+install -o root -g root -m 0755 "$(artifact_path pin-hagezi-feeds.sh)" /usr/local/sbin/dnstrust-pin-hagezi
 install -o root -g root -m 0644 "$(artifact_path activity-log.sh)" /usr/local/libexec/dnstrust-activity.sh
 install -o root -g root -m 0755 "$(artifact_path dnstrust-alias-resolver)" /usr/local/libexec/dnstrust-alias-resolver
 install -o root -g root -m 0755 "$(artifact_path dnstrust-control)" /usr/local/sbin/dnstrust-control

@@ -62,15 +62,17 @@ type Config struct {
 	KomdigiAppliedAtFile string `json:"komdigi_applied_at_file"`
 	KomdigiSyncService   string `json:"komdigi_sync_service"`
 	// KomdigiFullService: unit oneshot AXFR penuh (timer harian + tombol dashboard).
-	KomdigiFullService   string `json:"komdigi_full_service"`
-	NormalTestDomain     string `json:"normal_test_domain"`
+	KomdigiFullService string `json:"komdigi_full_service"`
+	NormalTestDomain   string `json:"normal_test_domain"`
 
 	MetricsFile string `json:"metrics_file"`
 	ActionsFile string `json:"actions_file"`
 
-	// Konfigurasi jaringan host (ifupdown). Diedit dari dashboard.
-	InterfacesFile    string `json:"interfaces_file"`
-	NetworkingService string `json:"networking_service"`
+	// Konfigurasi jaringan host (ifupdown) dan firewall (nftables). Diedit dari dashboard.
+	InterfacesFile       string `json:"interfaces_file"`
+	NetworkingService    string `json:"networking_service"`
+	NftablesConfig       string `json:"nftables_config"`
+	NftablesSettingsFile string `json:"nftables_settings_file"`
 
 	// Integrasi RTBH NMS (blackhole prefix via BGP). Dashboard hanya meneruskan
 	// request ke API v1 RTBH; token dibaca dari EnvironmentFile systemd.
@@ -128,6 +130,8 @@ func defaults(c *Config) {
 	set(&c.ActionsFile, "/var/lib/dnstrust-admin-lite/actions.json")
 	set(&c.InterfacesFile, "/etc/network/interfaces")
 	set(&c.NetworkingService, "networking.service")
+	set(&c.NftablesConfig, "/etc/nftables.conf")
+	set(&c.NftablesSettingsFile, "/var/lib/dnstrust-admin-lite/nftables.json")
 	set(&c.RTBHAPIURL, "http://127.0.0.1:5000")
 	set(&c.RTBHTokenFile, "/etc/default/rtbh-app")
 }

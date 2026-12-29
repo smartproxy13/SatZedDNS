@@ -207,6 +207,45 @@ func TestLoginRecordedInActivityLog(t *testing.T) {
 	}
 }
 
+// Password salah berulang dari IP yang sama harus mengunci login sementara,
+// termasuk menolak password benar selama masa kunci.
+func TestLoginLockoutAfterRepeatedFailures(t *testing.T) {
+	server := newLoginServer(t)
+	for i := 0; i < loginMaxFailures; i++ {
+		req := httptest.NewRequest(http.MethodPost, "/login", strings.NewReader("password=salah"))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.RemoteAddr = "198.51.100.99:1234"
+		rec := httptest.NewRecorder()
+		server.handleLogin(rec, req)
+		if rec.Code != http.StatusUnauthorized {
+			t.Fatalf("percobaan %d status = %d, mau 401", i+1, rec.Code)
+		}
+	}
+	req := httptest.NewRequest(http.MethodPost, "/login", strings.NewReader("password=rahasia-sekali-12"))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.RemoteAddr = "198.51.100.99:1234"
+	rec := httptest.NewRecorder()
+	server.handleLogin(rec, req)
+	if rec.Code != http.StatusTooManyRequests {
+		t.Fatalf("status setelah terkunci = %d, mau 429", rec.Code)
+	}
+	if !strings.Contains(rec.Body.String(), "Too many attempts") {
+		t.Fatal("halaman terkunci tidak menampilkan pesan Too many attempts")
+	}
+	if len(rec.Result().Cookies()) != 0 {
+		t.Fatal("login terkunci tidak boleh memberi cookie sesi")
+	}
+	// IP lain tetap bisa login.
+	other := httptest.NewRequest(http.MethodPost, "/login", strings.NewReader("password=rahasia-sekali-12"))
+	other.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	other.RemoteAddr = "203.0.113.201:1234"
+	otherRec := httptest.NewRecorder()
+	server.handleLogin(otherRec, other)
+	if otherRec.Code != http.StatusSeeOther {
+		t.Fatalf("IP lain status = %d, mau 303", otherRec.Code)
+	}
+}
+
 // X-Forwarded-For hanya dipercaya bila datang dari proxy lokal; klien langsung
 // tidak boleh bisa memalsukan IP-nya di Activity log.
 func TestLoginIgnoresForwardedForFromPublicClient(t *testing.T) {

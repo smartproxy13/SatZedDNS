@@ -4,12 +4,14 @@ import (
 	"bufio"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -27,6 +29,9 @@ type Source struct {
 	Error      string `json:"error"`
 	MinDomains int    `json:"min_domains"`
 	MinBytes   int    `json:"min_bytes"`
+	// SHA256 = pin integritas opsional untuk isi unduhan (hex 64). Bila diisi,
+	// updater menolak isi yang hash-nya berbeda dan memakai cache terakhir.
+	SHA256 string `json:"sha256,omitempty"`
 }
 
 type SourceTest struct {
@@ -37,6 +42,72 @@ type SourceTest struct {
 }
 
 var sourceNameRE = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,31}$`)
+var sourceSHA256RE = regexp.MustCompile(`^[a-f0-9]{64}$`)
+
+// blockedIP menolak alamat yang tidak boleh dihubungi fitur unduh sumber:
+// loopback, jaringan privat, link-local (termasuk metadata cloud 169.254.169.254),
+// multicast, dan unspecified. Ini mencegah SSRF lewat URL sumber.
+func blockedIP(ip net.IP) bool {
+	if ip == nil {
+		return true
+	}
+	return ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() ||
+		ip.IsLinkLocalMulticast() || ip.IsMulticast() || ip.IsUnspecified()
+}
+
+// validateSourceURL memeriksa bentuk URL dan menolak host internal yang
+// ditulis langsung (IP literal / localhost). Resolusi DNS diperiksa lagi saat
+// koneksi dibuka lewat safeHTTPClient.
+func validateSourceURL(rawURL string) error {
+	u, err := url.Parse(rawURL)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return fmt.Errorf("URL sumber wajib http(s)://")
+	}
+	host := strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
+	if host == "" {
+		return fmt.Errorf("URL sumber tanpa host")
+	}
+	if host == "localhost" || strings.HasSuffix(host, ".localhost") || strings.HasSuffix(host, ".local") {
+		return fmt.Errorf("host sumber tidak diizinkan: %s", host)
+	}
+	if ip := net.ParseIP(host); ip != nil && blockedIP(ip) {
+		return fmt.Errorf("alamat sumber tidak diizinkan: %s", host)
+	}
+	return nil
+}
+
+func safeDialControl(network, address string, _ syscall.RawConn) error {
+	host, _, err := net.SplitHostPort(address)
+	if err != nil {
+		return err
+	}
+	if blockedIP(net.ParseIP(host)) {
+		return fmt.Errorf("alamat tujuan %s tidak diizinkan (loopback/privat/link-local)", host)
+	}
+	return nil
+}
+
+// safeHTTPClient membuat client yang menolak koneksi ke IP internal setelah
+// DNS dikembalikan, sehingga DNS rebinding tidak bisa melewati validasi.
+func safeHTTPClient(timeout time.Duration) *http.Client {
+	dialer := &net.Dialer{Timeout: 10 * time.Second, Control: safeDialControl}
+	transport := &http.Transport{
+		Proxy:                 nil,
+		DialContext:           dialer.DialContext,
+		TLSHandshakeTimeout:   10 * time.Second,
+		ResponseHeaderTimeout: 20 * time.Second,
+	}
+	return &http.Client{
+		Timeout:   timeout,
+		Transport: transport,
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if len(via) >= 5 {
+				return fmt.Errorf("terlalu banyak redirect")
+			}
+			return validateSourceURL(req.URL.String())
+		},
+	}
+}
 
 func parseKeyValues(content string) map[string]string {
 	out := map[string]string{}
@@ -80,6 +151,7 @@ func (m *Manager) Sources() ([]Source, error) {
 			Kind:       values["SOURCE_KIND"],
 			Enabled:    values["SOURCE_ENABLED"] != "0",
 			MinDomains: atoi(values["SOURCE_MIN_DOMAINS"]), MinBytes: atoi(values["SOURCE_MIN_BYTES"]),
+			SHA256: strings.TrimSpace(values["SOURCE_SHA256"]),
 		}
 		if src.Kind == "" {
 			src.Kind = "http"
@@ -187,6 +259,13 @@ func (m *Manager) WriteSource(src Source, overwrite bool) error {
 	if u, err := url.Parse(src.URL); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 		return fmt.Errorf("URL sumber wajib http(s)://")
 	}
+	if err := validateSourceURL(src.URL); err != nil {
+		return err
+	}
+	sha := strings.ToLower(strings.TrimSpace(src.SHA256))
+	if sha != "" && !sourceSHA256RE.MatchString(sha) {
+		return fmt.Errorf("sha256 sumber harus 64 karakter hex")
+	}
 	switch src.Format {
 	case "", "domains", "hosts", "adblock", "rpz", "urls", "auto":
 	default:
@@ -202,9 +281,17 @@ func (m *Manager) WriteSource(src Source, overwrite bool) error {
 	// Sumber berjenis axfr dipasok dnstrust-komdigi-sync. Menimpanya lewat form
 	// akan menghapus SOURCE_KIND=axfr sehingga pipeline HTTP kembali menarik
 	// daftar lama — tolak di server, bukan hanya disembunyikan di UI.
+	// Pin hash dipertahankan saat edit dari dashboard (form tidak mengirim
+	// sha256) hanya bila URL-nya sama. Bila URL diganti, pin lama pasti tidak
+	// cocok lagi sehingga harus dilepas agar sumber tidak selalu degraded.
+	var existingValues map[string]string
 	if existing, err := os.ReadFile(pathJoin(m.Cfg.SourcesDir, target)); err == nil {
-		if parseKeyValues(string(existing))["SOURCE_KIND"] == "axfr" {
+		existingValues = parseKeyValues(string(existing))
+		if existingValues["SOURCE_KIND"] == "axfr" {
 			return fmt.Errorf("sumber %q dikelola dnstrust-komdigi-sync (AXFR) dan tidak bisa diubah dari daftar sumber", name)
+		}
+		if sha == "" && existingValues["SOURCE_URL"] == src.URL {
+			sha = strings.ToLower(strings.TrimSpace(existingValues["SOURCE_SHA256"]))
 		}
 	}
 	// Tolak nama duplikat milik sumber LAIN (file dengan SOURCE_NAME sama).
@@ -227,6 +314,9 @@ SOURCE_ENABLED=%s
 SOURCE_MIN_DOMAINS=%d
 SOURCE_MIN_BYTES=%d
 `, name, src.URL, src.Format, enabled, src.MinDomains, src.MinBytes)
+	if sha != "" {
+		content += fmt.Sprintf("SOURCE_SHA256=%s\n", sha)
+	}
 	return atomic(pathJoin(m.Cfg.SourcesDir, target), content)
 }
 
@@ -250,11 +340,10 @@ func (m *Manager) DeleteSource(name string) error {
 }
 
 func (m *Manager) TestSource(rawURL, format string) (SourceTest, error) {
-	u, err := url.Parse(rawURL)
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-		return SourceTest{}, fmt.Errorf("URL sumber wajib http(s)://")
+	if err := validateSourceURL(rawURL); err != nil {
+		return SourceTest{}, err
 	}
-	client := &http.Client{Timeout: 30 * time.Second}
+	client := safeHTTPClient(30 * time.Second)
 	response, err := client.Get(rawURL)
 	if err != nil {
 		return SourceTest{}, err

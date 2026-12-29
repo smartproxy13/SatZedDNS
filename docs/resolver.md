@@ -84,6 +84,28 @@ Tombol **Flush cache DNS** menjalankan: validasi konfigurasi (`unbound-checkconf
 - Semua penyimpanan memakai urutan tulis → `unbound-checkconf` → reload, dengan rollback
   otomatis ke kondisi sebelumnya kalau validasi gagal.
 
+## Integritas sumber blacklist (pin commit + SHA-256)
+
+Sumber di `/etc/unbound/blacklist-sources.d/*.conf` bisa memuat
+`SOURCE_SHA256=<64 hex>`. Bila diisi, `update-dnstrust-blacklist` menghitung
+SHA-256 file yang baru diunduh dan **menolak** isi yang tidak cocok; sumber
+ditandai `degraded` dan tetap memakai cache last-known-good. Hash tidak valid
+(selain hex 64 karakter) membuat proses gagal saat memuat konfigurasi sumber.
+
+Feed HaGeZi (`cdn.jsdelivr.net/gh/hagezi/dns-blocklists@...`) dipin ke commit
+tetap (bukan `@latest`) supaya URL dan hash-nya imutabel. Untuk mengambil
+pembaruan HaGeZi:
+
+```sh
+/usr/local/sbin/dnstrust-pin-hagezi            # commit HEAD terbaru + hash baru
+/usr/local/sbin/dnstrust-pin-hagezi --commit <sha-40-hex>
+systemctl start unbound-blacklist-update.service
+```
+
+Script menghapus ETag sumber yang dipin sehingga fetch berikutnya mengunduh
+ulang dan memverifikasi hash. Jika sumber diedit lewat dashboard dan URL-nya
+berubah, pin SHA-256 lama otomatis dilepas dan perlu dipin ulang.
+
 ## Blacklist manual (domain/URL)
 
 Kartu di halaman **Blacklist source**: tambah domain atau URL (path diabaikan, host dipakai),

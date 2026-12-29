@@ -6,6 +6,13 @@ Wants=network-online.target
 Before=nss-lookup.target
 
 [Service]
+# Hardening dasar: unit ini root tetapi tidak butuh akses home/kernel/module.
+NoNewPrivileges=yes
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
 Type=simple
 ExecStartPre=/usr/bin/install -d -o dnstrust -g dnstrust -m 0750 /etc/unbound/run /var/lib/dnstrust
 ExecStartPre=/usr/local/sbin/unbound-checkconf /etc/unbound/unbound.conf

@@ -169,7 +169,7 @@ func (s *Server) ipv4View() map[string]any {
 // setIPv4Stanza menulis ulang blok `iface <name> inet <method>`.
 func setIPv4Stanza(content, iface, mode, address, gateway, dns string) (string, error) {
 	iface = strings.TrimSpace(iface)
-	if iface == "" || strings.ContainsAny(iface, " \t/") {
+	if !validIfaceName(iface) {
 		return "", fmt.Errorf("nama interface tidak valid")
 	}
 	mode = strings.ToLower(strings.TrimSpace(mode))
@@ -265,16 +265,23 @@ func ipv4AddressPresent(iface, address string) bool {
 	if ip, _, err := net.ParseCIDR(address); err == nil {
 		want = ip.String()
 	}
-	out, err := exec.Command("sh", "-c",
-		fmt.Sprintf("ip -4 -o addr show dev %s 2>/dev/null | awk '{print $4}'", iface)).Output()
+	if !validIfaceName(iface) {
+		return false
+	}
+	out, err := exec.Command("ip", "-4", "-o", "addr", "show", "dev", iface).Output()
 	if err != nil {
 		return false
 	}
-	for _, have := range strings.Split(string(out), "\n") {
-		if ip, _, err := net.ParseCIDR(strings.TrimSpace(have)); err == nil && ip.String() == want {
+	for _, line := range strings.Split(string(out), "\n") {
+		columns := strings.Fields(line)
+		if len(columns) < 4 {
+			continue
+		}
+		have := columns[3]
+		if ip, _, err := net.ParseCIDR(have); err == nil && ip.String() == want {
 			return true
 		}
-		if strings.TrimSpace(have) == want {
+		if have == want {
 			return true
 		}
 	}

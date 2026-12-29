@@ -8,6 +8,13 @@ Wants=network-online.target
 Requires=dnstrust-unbound.service
 
 [Service]
+# Hardening dasar: unit ini root tetapi tidak butuh akses home/kernel/module.
+NoNewPrivileges=yes
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
 Type=oneshot
 # Jalankan ulang otomatis bila satu run gagal (CDN lambat/timeout). Timer hanya
 # memicu sekali per interval, jadi tanpa ini kegagalan berarti update tertunda

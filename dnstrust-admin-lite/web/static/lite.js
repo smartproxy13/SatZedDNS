@@ -303,6 +303,10 @@
     $('networkIpv4Mode')?.addEventListener('change', syncNetworkIPv4Fields);
     $('networkIpv6Form')?.addEventListener('submit', saveNetworkIPv6);
     $('networkIpv6Mode')?.addEventListener('change', syncNetworkIPv6Fields);
+    document.querySelectorAll('[data-network-tab]').forEach(tab =>
+      tab.addEventListener('click', () => selectNetworkTab(tab.dataset.networkTab)));
+    $('nftablesForm')?.addEventListener('submit', saveNftables);
+    $('nftablesToggle')?.addEventListener('click', toggleNftables);
   }
 
   function applyResolverSettings(settings) {
@@ -366,6 +370,169 @@
     } catch (error) { host.textContent = 'IP host & sertifikat: ' + error.message; }
   }
 
+  let currentNetworkTab = 'interfaces';
+  function selectNetworkTab(name) {
+    currentNetworkTab = name === 'nftables' ? 'nftables' : 'interfaces';
+    document.querySelectorAll('[data-network-tab]').forEach(tab => {
+      const active = tab.dataset.networkTab === currentNetworkTab;
+      tab.classList.toggle('active', active);
+      tab.setAttribute('aria-selected', active ? 'true' : 'false');
+    });
+    document.querySelectorAll('[data-network-panel]').forEach(panel => {
+      panel.hidden = panel.dataset.networkPanel !== currentNetworkTab;
+    });
+    if (currentNetworkTab === 'nftables') loadNftables();
+  }
+
+  async function loadNftables() {
+    const form = $('nftablesForm');
+    if (!form) return;
+    try {
+      const view = await api('/api/network/nftables');
+      const s = view.settings || {};
+      $('nftTcpRate').value = s.tcp_new_per_minute ?? 60;
+      $('nftTcpBurst').value = s.tcp_burst ?? 20;
+      $('nftUdpRate').value = s.udp_per_second ?? 500;
+      $('nftUdpBurst').value = s.udp_burst ?? 200;
+      $('nftIcmpRate').value = s.icmp_per_second ?? 10;
+      $('nftIcmpBurst').value = s.icmp_burst ?? 5;
+      $('nftBanTimeout').value = s.ban_timeout_minutes ?? 15;
+      $('nftExempt').value = (s.exempt_cidrs || []).join('\n');
+      $('nftTcpPorts').value = (s.tcp_ports ?? [53, 179, 2244, 9080]).join(', ');
+      $('nftUdpPorts').value = (s.udp_ports ?? [53]).join(', ');
+      $('nftPolicy').value = s.default_policy || 'drop';
+      $('nftablesPath').textContent = view.path || '/etc/nftables.conf';
+      $('nftablesContent').value = view.content || '';
+      const active = view.service === 'active';
+      const badge = $('nftablesStatus');
+      badge.textContent = `service ${view.service || '?'}${view.valid === false ? ' · tidak valid' : ''}`;
+      badge.className = `form-status ${view.valid === false ? 'error' : active ? 'saved' : ''}`;
+      const toggle = $('nftablesToggle');
+      if (toggle) {
+        toggle.dataset.enabled = active ? '1' : '0';
+        toggle.textContent = active ? 'Disable nftables' : 'Enable nftables';
+      }
+      const unit = $('nftablesUnitState');
+      if (unit) {
+        const unitState = view.unit_state || '?';
+        unit.textContent = `unit: ${unitState} · ${unitState === 'enabled' ? 'dimuat saat boot' : 'tidak dimuat saat boot'}`;
+      }
+      const parts = [`service nftables: ${view.service || '?'}`];
+      if (view.has_nft === false) parts.push('binary nft tidak ditemukan');
+      if (view.valid === true) parts.push('syntax valid');
+      if (view.valid === false) parts.push(view.validation_error || 'syntax tidak valid');
+      if (view.exists === false) parts.push('berkas belum ada');
+      if (view.modified) parts.push(`terakhir diubah ${fmtDate(view.modified)} · ${view.size || 0} B`);
+      if (Array.isArray(view.banned_ips)) {
+        parts.push(view.banned_ips.length ? `diblokir sementara: ${view.banned_ips.join(', ')}` : 'tidak ada IP diban');
+      }
+      if (view.in_sync === false) {
+        parts.push('berkas berbeda dari form/daftar alias — klik Simpan untuk sinkron');
+      }
+      const meta = $('nftablesMeta');
+      meta.textContent = parts.join(' · ');
+      meta.className = view.valid === false ? 'lite-note danger' : 'lite-note';
+      $('nftablesHint').textContent = view.modified
+        ? `Terakhir diubah ${fmtDate(view.modified)} · ${view.size || 0} B`
+        : 'Berkas nftables belum ada';
+      renderNftablesBackups(view.backups || []);
+      note($('nftablesNotice'), view.error || '', Boolean(view.error));
+    } catch (error) { note($('nftablesNotice'), error.message, true); }
+  }
+
+  function parsePortList(value, label) {
+    const ports = [];
+    for (const token of String(value || '').split(/[\s,]+/).filter(Boolean)) {
+      const port = Number(token);
+      if (!Number.isInteger(port) || port < 1 || port > 65535) {
+        throw new Error(`${label}: port tidak valid "${token}" (harus 1..65535)`);
+      }
+      ports.push(port);
+    }
+    return ports;
+  }
+
+  async function saveNftables(event) {
+    event.preventDefault();
+    let settings;
+    try {
+      settings = {
+        tcp_new_per_minute: Number($('nftTcpRate')?.value) || 0,
+        tcp_burst: Number($('nftTcpBurst')?.value) || 0,
+        udp_per_second: Number($('nftUdpRate')?.value) || 0,
+        udp_burst: Number($('nftUdpBurst')?.value) || 0,
+        icmp_per_second: Number($('nftIcmpRate')?.value) || 0,
+        icmp_burst: Number($('nftIcmpBurst')?.value) || 0,
+        ban_timeout_minutes: Number($('nftBanTimeout')?.value) || 15,
+        default_policy: $('nftPolicy')?.value || 'drop',
+        exempt_cidrs: ($('nftExempt')?.value || '').split(/\r?\n/).map(line => line.trim()).filter(Boolean),
+        tcp_ports: parsePortList($('nftTcpPorts')?.value, 'Port TCP'),
+        udp_ports: parsePortList($('nftUdpPorts')?.value, 'Port UDP'),
+      };
+    } catch (error) {
+      note($('nftablesNotice'), error.message, true);
+      toast(error.message, true);
+      return;
+    }
+    const apply = Boolean($('nftablesApply')?.checked);
+    if (apply && !confirm('Terapkan sekarang? Jika default policy drop, hanya port di daftar yang diizinkan — pastikan SSH (2244), dashboard (9080), DNS (53), dan BGP (179) ada di daftar. nftables.service akan reload/start.')) return;
+    const button = document.querySelector('#nftablesForm button[type="submit"]');
+    if (button?.disabled) return;
+    const label = button?.textContent;
+    if (button) { button.disabled = true; button.textContent = 'Menyimpan…'; }
+    try {
+      const result = await api('/api/network/nftables', { method: 'POST', body: JSON.stringify({ settings, apply }) });
+      note($('nftablesNotice'), result.message || 'Tersimpan.', false);
+      toast(result.applied ? 'nftables disimpan & diterapkan' : 'nftables disimpan (belum diterapkan)');
+      await loadNftables();
+    } catch (error) {
+      note($('nftablesNotice'), error.message, true);
+      toast(error.message, true);
+    } finally { if (button) { button.disabled = false; button.textContent = label; } }
+  }
+
+  async function toggleNftables() {
+    const button = $('nftablesToggle');
+    if (!button || button.disabled) return;
+    const want = button.dataset.enabled !== '1';
+    const prompt = want
+      ? 'Aktifkan firewall nftables sekarang dan saat boot? Konfigurasi /etc/nftables.conf akan divalidasi lalu dimuat.'
+      : 'Nonaktifkan firewall nftables? Semua aturan dan daftar ban aktif dihapus, dan firewall tidak dimuat saat boot.';
+    if (!confirm(prompt)) return;
+    const original = button.textContent;
+    button.disabled = true;
+    button.textContent = want ? 'Mengaktifkan…' : 'Menonaktifkan…';
+    let done = false;
+    try {
+      const result = await api('/api/network/nftables/service', { method: 'POST', body: JSON.stringify({ enabled: want }) });
+      note($('nftablesNotice'), result.message || (want ? 'Firewall nftables diaktifkan' : 'Firewall nftables dinonaktifkan'), false);
+      toast(result.message || (want ? 'nftables diaktifkan' : 'nftables dinonaktifkan'));
+      await loadNftables();
+      done = true;
+    } catch (error) {
+      note($('nftablesNotice'), error.message, true);
+      toast(error.message, true);
+    } finally {
+      button.disabled = false;
+      if (!done) button.textContent = original;
+    }
+  }
+
+  function renderNftablesBackups(list) {
+    const host = $('nftablesBackups');
+    if (!host) return;
+    if (!list.length) { host.textContent = 'Belum ada backup.'; return; }
+    host.innerHTML = list.map(item => `<div class="lite-backup-row"><span><strong>${escapeHTML(item.name)}</strong><small>${fmtDate(item.modified)} · ${item.size} B</small></span><button class="button subtle" type="button" data-nft-restore="${escapeHTML(item.name)}">Pulihkan</button></div>`).join('');
+    host.querySelectorAll('[data-nft-restore]').forEach(button => button.addEventListener('click', async () => {
+      if (!confirm(`Pulihkan ${button.dataset.nftRestore}? Isi saat ini dibackup lebih dulu.`)) return;
+      try {
+        const result = await api('/api/network/nftables/restore', {method:'POST', body:JSON.stringify({name:button.dataset.nftRestore})});
+        toast(result.applied ? 'Konfigurasi nftables dipulihkan & diterapkan' : 'Konfigurasi nftables dipulihkan (belum diterapkan)');
+        await loadNftables();
+      } catch (error) { toast(error.message, true); }
+    }));
+  }
+
   async function loadNetwork() {
     if (!$('networkIpv4Form') && !$('networkIpv6Form')) return;
     try {
@@ -388,6 +555,7 @@
       await loadHostInfo();
       await loadNetworkIPv4();
       await loadNetworkIPv6();
+      await loadNftables();
     } catch (error) { toast(error.message, true); }
   }
 

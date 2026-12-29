@@ -32,6 +32,66 @@ func writeSourceFile(t *testing.T, dir, file, name, url string) {
 	}
 }
 
+// URL sumber tidak boleh menunjuk ke host internal (SSRF): loopback, privat,
+// link-local, atau localhost.
+func TestValidateSourceURLBlocksInternalHosts(t *testing.T) {
+	blocked := []string{
+		"http://127.0.0.1:5000/api/v1/health",
+		"http://localhost/x.txt",
+		"http://169.254.169.254/latest/meta-data/",
+		"http://10.0.0.5/x.txt",
+		"http://192.168.1.1/x.txt",
+		"http://[::1]/x.txt",
+		"file:///etc/passwd",
+		"ftp://example.com/x.txt",
+	}
+	for _, raw := range blocked {
+		if err := validateSourceURL(raw); err == nil {
+			t.Fatalf("URL %q seharusnya ditolak", raw)
+		}
+	}
+	if err := validateSourceURL("https://example.com/list.txt"); err != nil {
+		t.Fatalf("URL publik ditolak: %v", err)
+	}
+}
+
+// Pin SHA-256 dipertahankan saat edit dashboard dengan URL sama, dan dilepas
+// saat URL berubah supaya sumber tidak selamanya degraded.
+func TestWriteSourcePreservesSHA256OnlyForSameURL(t *testing.T) {
+	manager, cfg := sourcesFixture(t)
+	dir := cfg.SourcesDir
+	writeSourceFile(t, dir, "10-komdigi.conf", "komdigi", "https://example.com/komdigi.txt")
+	path := filepath.Join(dir, "10-komdigi.conf")
+	content, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hash := strings.Repeat("a", 64)
+	if err := os.WriteFile(path, append(content, []byte("SOURCE_SHA256="+hash+"\n")...), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// Edit tanpa sha256, URL sama -> pin dipertahankan.
+	if err := manager.WriteSource(Source{Name: "komdigi", URL: "https://example.com/komdigi.txt", Format: "domains", Enabled: true}, true); err != nil {
+		t.Fatal(err)
+	}
+	updated, _ := os.ReadFile(path)
+	if !strings.Contains(string(updated), "SOURCE_SHA256="+hash) {
+		t.Fatalf("pin sha256 hilang padahal URL sama:\n%s", updated)
+	}
+	// URL berubah -> pin lama dilepas.
+	if err := manager.WriteSource(Source{Name: "komdigi", URL: "https://example.com/komdigi-v2.txt", Format: "domains", Enabled: true}, true); err != nil {
+		t.Fatal(err)
+	}
+	updated, _ = os.ReadFile(path)
+	if strings.Contains(string(updated), "SOURCE_SHA256=") {
+		t.Fatalf("pin sha256 lama masih tertulis padahal URL berubah:\n%s", updated)
+	}
+	// sha256 tidak valid ditolak.
+	if err := manager.WriteSource(Source{Name: "komdigi", URL: "https://example.com/komdigi-v2.txt", Format: "domains", Enabled: true, SHA256: "zz"}, true); err == nil {
+		t.Fatal("sha256 tidak valid seharusnya ditolak")
+	}
+}
+
 func TestWriteSourceEditsPrefixedFile(t *testing.T) {
 	manager, cfg := sourcesFixture(t)
 

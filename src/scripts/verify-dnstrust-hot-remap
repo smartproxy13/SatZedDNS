@@ -5,7 +5,7 @@ DB=${DB:-/var/lib/dnstrust/blacklist.db}
 LIST=${LIST:-/var/lib/dnstrust/trust.txt}
 CONTROL=${CONTROL:-/usr/local/sbin/dnstrust-control}
 SERVICE=${SERVICE:-dnstrust-unbound.service}
-LOCK=${LOCK:-/etc/unbound/run/update-blacklist.lock}
+LOCK=${LOCK:-${DNSTRUST_ROOT_STATE:-/var/lib/dnstrust-root}/update-blacklist.lock}
 
 test "$(id -u)" -eq 0 || {
     echo "verification must run as root" >&2
@@ -20,6 +20,10 @@ done
 test -s "$DB" || { echo "CDB not found: $DB" >&2; exit 1; }
 test -s "$LIST" || { echo "domain list not found: $LIST" >&2; exit 1; }
 
+mkdir -p "$(dirname "$LOCK")"
+if [ "$(dirname "$LOCK")" = "${DNSTRUST_ROOT_STATE:-/var/lib/dnstrust-root}" ]; then
+    chmod 0700 "$(dirname "$LOCK")" 2>/dev/null || true
+fi
 exec 9>"$LOCK"
 flock -n 9 || { echo "blacklist updater is running; retry later" >&2; exit 1; }
 

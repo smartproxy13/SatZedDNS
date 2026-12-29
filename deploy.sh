@@ -168,6 +168,7 @@ if os.path.exists(path):
     if m:
         cfg['version'] = f\"{m.group(1)}.{m.group(2)}.{int(m.group(3)) + 1}{m.group(4)}\"
     json.dump(cfg, open(path + '.tmp', 'w'), indent=2)
+    os.chmod(path + '.tmp', 0o640)  # mutasi tetap 0640: berisi password_hash + session_key
     os.replace(path + '.tmp', path)
     print('versi dashboard:', cfg.get('version'))
 PY

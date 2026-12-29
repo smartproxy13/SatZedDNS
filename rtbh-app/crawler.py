@@ -1,4 +1,8 @@
 import urllib.request
+import urllib.parse
+import http.client
+import ipaddress
+import socket
 import psycopg2
 from psycopg2.extras import execute_values
 import re
@@ -11,6 +15,88 @@ from db_config import DB_URI
 
 # Kunci advisory lock Postgres: cegah sync bersamaan (auto-sync vs manual)
 ADVISORY_LOCK_KEY = 424242
+
+
+def _resolve_public_ip(url):
+    """Validasi URL feed http(s) dan kembalikan satu IP publik hasil resolve.
+
+    IP ini dipakai untuk koneksi (connection pinning) sehingga resolusi DNS
+    kedua tidak bisa diarahkan ke jaringan internal (DNS rebinding/TOCTOU).
+    """
+    parsed = urllib.parse.urlparse(url)
+    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+        raise ValueError(f"URL feed tidak didukung: {url}")
+    host = parsed.hostname.strip().lower().rstrip(".")
+    if host == "localhost" or host.endswith(".localhost") or host.endswith(".local"):
+        raise ValueError(f"host feed tidak diizinkan: {host}")
+    port = parsed.port or (443 if parsed.scheme == "https" else 80)
+    try:
+        infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    except socket.gaierror as exc:
+        raise ValueError(f"host feed tidak dapat di-resolve: {host} ({exc})")
+    chosen = None
+    for info in infos:
+        addr = info[4][0].split("%")[0]
+        ip = ipaddress.ip_address(addr)
+        if not ip.is_global:
+            raise ValueError(f"alamat feed {addr} tidak diizinkan (loopback/privat/link-local)")
+        if chosen is None:
+            chosen = addr
+    if chosen is None:
+        raise ValueError(f"host feed tidak memiliki alamat publik: {host}")
+    return chosen
+
+
+def validate_fetch_url(url):
+    """Pastikan URL feed http(s) dan semua IP hasil resolve publik (anti-SSRF)."""
+    _resolve_public_ip(url)
+    return url
+
+
+class _PinnedHTTPConnection(http.client.HTTPConnection):
+    pinned_ip = ""
+
+    def connect(self):
+        if self._tunnel_host:
+            # Tidak memakai proxy (ProxyHandler({})), tetapi jaga-jaga.
+            raise OSError("HTTP proxy tidak didukung untuk fetch dengan IP terpin")
+        self.sock = socket.create_connection(
+            (self.pinned_ip, self.port), self.timeout, self.source_address)
+
+
+class _PinnedHTTPSConnection(http.client.HTTPSConnection):
+    pinned_ip = ""
+
+    def connect(self):
+        if self._tunnel_host:
+            raise OSError("HTTP proxy tidak didukung untuk fetch dengan IP terpin")
+        sock = socket.create_connection(
+            (self.pinned_ip, self.port), self.timeout, self.source_address)
+        # SNI + verifikasi sertifikat memakai hostname asli, koneksi TCP memakai
+        # IP yang sudah divalidasi.
+        self.sock = self._context.wrap_socket(sock, server_hostname=self.host)
+
+
+class _PinnedHTTPHandler(urllib.request.HTTPHandler):
+    def http_open(self, req):
+        ip = _resolve_public_ip(req.full_url)
+        conn = type("_PinnedHTTP", (_PinnedHTTPConnection,), {"pinned_ip": ip})
+        return self.do_open(conn, req)
+
+
+class _PinnedHTTPSHandler(urllib.request.HTTPSHandler):
+    def https_open(self, req):
+        ip = _resolve_public_ip(req.full_url)
+        conn = type("_PinnedHTTPS", (_PinnedHTTPSConnection,), {"pinned_ip": ip})
+        return self.do_open(conn, req, context=self._context)
+
+
+class _FeedRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Validasi ulang URL tiap redirect supaya tidak bisa diarahkan ke jaringan internal."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        validate_fetch_url(newurl)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
 def _bulk_insert_values(cur, sql, rows, chunk=5000):
@@ -30,8 +116,15 @@ def _fetch(url, timeout=45):
     `timeout` jadi deadline TOTAL (bukan hanya per-read): server yang trickle
     (kirim data pelan-pelan) tidak boleh menggantung crawler selamanya.
     """
+    validate_fetch_url(url)
     req = urllib.request.Request(url, headers={'User-Agent': 'Mozilla/5.0 (RTBH NMS)'})
-    with urllib.request.urlopen(req, timeout=timeout) as response:
+    opener = urllib.request.build_opener(
+        urllib.request.ProxyHandler({}),
+        _PinnedHTTPHandler(),
+        _PinnedHTTPSHandler(),
+        _FeedRedirectHandler(),
+    )
+    with opener.open(req, timeout=timeout) as response:
         chunks = []
         deadline = time.time() + timeout
         while True:

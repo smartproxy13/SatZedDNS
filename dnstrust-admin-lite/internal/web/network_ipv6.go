@@ -145,7 +145,7 @@ func (s *Server) ipv6View() map[string]any {
 // setIPv6Stanza menulis ulang (atau menyisipkan) blok `iface <name> inet6`.
 func setIPv6Stanza(content, iface, mode, address, gateway string) (string, error) {
 	iface = strings.TrimSpace(iface)
-	if iface == "" || strings.ContainsAny(iface, " \t/") {
+	if !validIfaceName(iface) {
 		return "", fmt.Errorf("nama interface tidak valid")
 	}
 	mode = strings.ToLower(strings.TrimSpace(mode))
@@ -273,29 +273,37 @@ func safeBase(path string) string {
 }
 
 func ipv6GlobalAddresses(iface string) []string {
-	if iface == "" {
+	if !validIfaceName(iface) {
 		return nil
 	}
-	out, err := exec.Command("sh", "-c",
-		fmt.Sprintf("ip -6 -o addr show dev %s scope global 2>/dev/null | awk '{print $4}'", iface)).Output()
+	out, err := exec.Command("ip", "-6", "-o", "addr", "show", "dev", iface, "scope", "global").Output()
 	if err != nil {
 		return nil
 	}
 	addresses := []string{}
 	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
-		if line = strings.TrimSpace(line); line != "" {
-			addresses = append(addresses, line)
+		columns := strings.Fields(line)
+		if len(columns) < 4 {
+			continue
+		}
+		if columns[3] != "" {
+			addresses = append(addresses, columns[3])
 		}
 	}
 	return addresses
 }
 
 func ipv6DefaultRoute() string {
-	out, err := exec.Command("sh", "-c", "ip -6 route show default 2>/dev/null | head -1").Output()
+	out, err := exec.Command("ip", "-6", "route", "show", "default").Output()
 	if err != nil {
 		return ""
 	}
-	return strings.TrimSpace(string(out))
+	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+		if line = strings.TrimSpace(line); line != "" {
+			return line
+		}
+	}
+	return ""
 }
 
 func sysctlValue(key string) string {

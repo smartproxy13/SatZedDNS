@@ -2,6 +2,7 @@ package web
 
 import (
 	"bytes"
+	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -47,6 +48,16 @@ type Server struct {
 	// Activity log tidak bisa dibanjiri percobaan brute-force.
 	loginMu     sync.Mutex
 	loginFailAt map[string]time.Time
+	// loginThrottle membatasi percobaan login per IP: setelah batas gagal
+	// tercapai, IP dikunci sementara.
+	loginThrottle map[string]*loginAttempt
+	// banMu/knownBans: cache IP yang sudah dicatat di Activity log sebagai
+	// korban rate limit nftables (lihat pollNftablesBans).
+	banMu     sync.Mutex
+	knownBans map[string]time.Time
+	// nftablesMu menyerialisasi simpan/pulihkan/toggle nftables supaya dua
+	// request bersamaan tidak saling menimpa berkas/settings/backup.
+	nftablesMu sync.Mutex
 	// Akumulator event rate limit (lihat watchRateLimit).
 	rateMu            sync.Mutex
 	ratePendingIP     float64
@@ -72,8 +83,9 @@ func New(cfg *config.Config, configPath string, assets fs.FS) (*Server, error) {
 		unbound: unbound.New(cfg), blacklist: bl,
 		metrics: metrics.NewStore(cfg, bl), actions: actions.New(cfg.ActionsFile),
 		assets: assets, index: index, login: login,
-		loginFailAt: map[string]time.Time{},
-		rtbh:        newRTBHBridge(cfg),
+		loginFailAt:   map[string]time.Time{},
+		loginThrottle: map[string]*loginAttempt{},
+		rtbh:          newRTBHBridge(cfg),
 	}
 	server.serviceState = server.unboundServiceState
 	server.actions.SetExecutor(server.executeAction)
@@ -90,6 +102,8 @@ func (s *Server) StartCollector() {
 	// log mencatat saat ada IP/domain yang benar-benar kena batas.
 	s.metrics.SetOnSample(s.watchRateLimit)
 	s.metrics.Start(30 * time.Second)
+	// Pantau set ban nftables dan catat IP yang baru diblokir ke Activity log.
+	go s.watchNftablesBans()
 }
 
 // rateLimitLogCooldown = jarak minimum antar-event rate limit di Activity log.
@@ -329,7 +343,8 @@ func (s *Server) validCSRF(r *http.Request, token string) bool {
 	if provided == "" {
 		return false
 	}
-	return provided == auth.CSRFToken(token, s.cfg.SessionKey)
+	expected := auth.CSRFToken(token, s.cfg.SessionKey)
+	return subtle.ConstantTimeCompare([]byte(provided), []byte(expected)) == 1
 }
 
 // loginView adalah data template halaman login asli.
@@ -337,7 +352,86 @@ type loginView struct {
 	Version string
 	LocalAS string
 	Error   bool
+	Locked  bool
 	Changed bool
+}
+
+const (
+	// loginMaxFailures = jumlah kegagalan per IP dalam loginWindow sebelum IP
+	// dikunci selama loginLockout. 10 percobaan memberi ruang bagi salah ketik
+	// tetapi membuat brute-force online tidak praktis.
+	loginMaxFailures = 10
+	loginWindow      = 10 * time.Minute
+	loginLockout     = 15 * time.Minute
+)
+
+type loginAttempt struct {
+	count    int
+	first    time.Time
+	lockedAt time.Time
+}
+
+// loginBlocked melaporkan apakah IP sedang dikunci karena terlalu banyak
+// percobaan login gagal.
+func (s *Server) loginBlocked(ip string) bool {
+	s.loginMu.Lock()
+	defer s.loginMu.Unlock()
+	if s.loginThrottle == nil {
+		s.loginThrottle = map[string]*loginAttempt{}
+	}
+	attempt, ok := s.loginThrottle[ip]
+	if !ok {
+		return false
+	}
+	if !attempt.lockedAt.IsZero() {
+		if time.Since(attempt.lockedAt) < loginLockout {
+			return true
+		}
+		delete(s.loginThrottle, ip)
+		return false
+	}
+	if time.Since(attempt.first) > loginWindow {
+		delete(s.loginThrottle, ip)
+	}
+	return false
+}
+
+// recordLoginFailure menambah penghitung kegagalan dan mengunci IP saat batas
+// tercapai. Entri kedaluwarsa dibersihkan supaya map tidak tumbuh tanpa batas.
+func (s *Server) recordLoginFailure(ip string) {
+	s.loginMu.Lock()
+	defer s.loginMu.Unlock()
+	if s.loginThrottle == nil {
+		s.loginThrottle = map[string]*loginAttempt{}
+	}
+	now := time.Now()
+	attempt, ok := s.loginThrottle[ip]
+	if !ok || time.Since(attempt.first) > loginWindow {
+		attempt = &loginAttempt{first: now}
+		s.loginThrottle[ip] = attempt
+	}
+	attempt.count++
+	if attempt.count >= loginMaxFailures && attempt.lockedAt.IsZero() {
+		attempt.lockedAt = now
+	}
+	if len(s.loginThrottle) > 4096 {
+		for key, item := range s.loginThrottle {
+			if key == ip {
+				continue
+			}
+			expired := (!item.lockedAt.IsZero() && now.Sub(item.lockedAt) > loginLockout) ||
+				(item.lockedAt.IsZero() && now.Sub(item.first) > loginWindow)
+			if expired {
+				delete(s.loginThrottle, key)
+			}
+		}
+	}
+}
+
+func (s *Server) clearLoginFailures(ip string) {
+	s.loginMu.Lock()
+	defer s.loginMu.Unlock()
+	delete(s.loginThrottle, ip)
 }
 
 // renderLogin merender halaman login ke buffer dulu supaya error template
@@ -376,7 +470,12 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	password := r.FormValue("password")
 	ip, agent := s.loginContext(r)
+	if s.loginBlocked(ip) {
+		s.renderLogin(w, http.StatusTooManyRequests, loginView{Locked: true})
+		return
+	}
 	if !auth.CheckPassword(s.cfg.PasswordHash, password) {
+		s.recordLoginFailure(ip)
 		// Login gagal dicatat untuk audit, tetapi dibatasi 1 entri per IP per 30
 		// detik supaya percobaan brute-force tidak menghapus riwayat lain.
 		if s.shouldRecordLoginFailure(ip) {
@@ -386,6 +485,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		s.renderLogin(w, http.StatusUnauthorized, loginView{Error: true})
 		return
 	}
+	s.clearLoginFailures(ip)
 	token, err := auth.NewSession(s.cfg.SessionKey, 12*time.Hour)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
@@ -511,7 +611,7 @@ func (s *Server) handleAPI(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, "session berakhir, silakan login ulang")
 		return
 	}
-	if r.Method == http.MethodPost && !s.validCSRF(r, token) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead && !s.validCSRF(r, token) {
 		writeError(w, http.StatusForbidden, "CSRF token tidak valid")
 		return
 	}
@@ -655,6 +755,12 @@ func (s *Server) handleAPI(w http.ResponseWriter, r *http.Request) {
 		s.handleNetworkIPv4(w, r)
 	case "/api/network/restore":
 		s.handleNetworkRestore(w, r)
+	case "/api/network/nftables":
+		s.handleNftables(w, r)
+	case "/api/network/nftables/restore":
+		s.handleNftablesRestore(w, r)
+	case "/api/network/nftables/service":
+		s.handleNftablesService(w, r)
 	case "/api/settings/field":
 		s.handleField(w, r)
 	default:
@@ -1091,6 +1197,17 @@ func (s *Server) handleField(w http.ResponseWriter, r *http.Request) {
 		detail = "nilai: " + detail
 	}
 	s.actions.Record(body.Field+"_change", "success", label+" diperbarui", detail)
+	if body.Field == "alias_resolver_ips" {
+		reloaded, syncErr := s.syncNftablesAfterAliasChange()
+		if syncErr != nil {
+			s.actions.Record("nftables_change", "error",
+				"Sinkronisasi nftables setelah ubah alias resolver gagal", syncErr.Error())
+			payload["nftables_sync_error"] = syncErr.Error()
+		} else {
+			payload["nftables_synced"] = true
+			payload["nftables_reloaded"] = reloaded
+		}
+	}
 	writeJSON(w, http.StatusOK, payload)
 }
 
@@ -1563,6 +1680,7 @@ const loginHTML = `<!doctype html>
         <span class="overline">Administrator access</span>
         <h2>Welcome back</h2>
         <p>Enter the dashboard password to continue.</p>
+        {{if .Locked}}<div class="form-alert"><strong>Too many attempts</strong><span>Sign in is temporarily locked for this address. Try again later.</span></div>{{end}}
         {{if .Error}}<div class="form-alert"><strong>Sign in failed</strong><span>The password you entered is not valid.</span></div>{{end}}
         {{if .Changed}}<div class="form-alert success"><strong>Password changed</strong><span>Sign in again with your new password.</span></div>{{end}}
         <form method="post" action="/login" class="auth-form">

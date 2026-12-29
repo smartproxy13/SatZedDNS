@@ -4,6 +4,13 @@ After=network-online.target dnstrust-unbound.service
 Requires=dnstrust-unbound.service
 
 [Service]
+# Hardening dasar: unit ini root tetapi tidak butuh akses home/kernel/module.
+NoNewPrivileges=yes
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
 Type=oneshot
 EnvironmentFile=-/etc/default/unbound-blacklist-update
 Environment=UPDATE_MODE=manual

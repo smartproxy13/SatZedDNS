@@ -22,7 +22,7 @@ ZONE=${KOMDIGI_ZONE:-trustpositifkominfo}
 # Nama variabel sengaja BUKAN LOCK_FILE: variabel itu dipakai
 # update-blacklist.sh, dan menimpa nilai yang diekspor membuat anak proses
 # menunggu lock yang justru dipegang script ini (deadlock).
-SYNC_LOCK=${KOMDIGI_LOCK:-/etc/unbound/run/komdigi-sync.lock}
+SYNC_LOCK=${KOMDIGI_LOCK:-${DNSTRUST_ROOT_STATE:-/var/lib/dnstrust-root}/komdigi-sync.lock}
 UPDATE_SCRIPT=${UPDATE_SCRIPT:-/usr/local/sbin/update-dnstrust-blacklist}
 DIG=${DIG:-dig}
 MIN_DOMAINS=${KOMDIGI_MIN_DOMAINS:-9000000}

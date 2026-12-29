@@ -202,6 +202,8 @@ ExecStart=/opt/rtbh-app/.venv/bin/gunicorn --worker-class gthread --workers 1 --
 Restart=on-failure
 RestartSec=5s
 UMask=0027
+NoNewPrivileges=yes
+PrivateTmp=yes
 
 [Install]
 WantedBy=multi-user.target
@@ -271,6 +273,7 @@ cfg["rtbh_enabled"] = True
 cfg["rtbh_api_url"] = cfg.get("rtbh_api_url") or "http://127.0.0.1:5000"
 cfg["rtbh_token_file"] = token_file
 json.dump(cfg, open(path + ".tmp", "w"), indent=2)
+os.chmod(path + ".tmp", 0o640)  # berisi password_hash + session_key; jangan turun ke 0644
 os.replace(path + ".tmp", path)
 print("    dashboard:", {k: cfg[k] for k in ("rtbh_enabled", "rtbh_api_url", "rtbh_token_file")})
 PYJSON

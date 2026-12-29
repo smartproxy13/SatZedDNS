@@ -12,6 +12,7 @@ import ipaddress
 import os
 import re
 import threading
+import urllib.parse
 from datetime import datetime
 
 from flask import Blueprint, jsonify, request
@@ -452,6 +453,23 @@ def whitelist_group_delete():
 
 
 # --- FEEDS ---
+def _validate_feed_url(url):
+    """URL feed harus http(s) dan bukan host internal (cegah SSRF)."""
+    parsed = urllib.parse.urlparse(str(url or "").strip())
+    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+        raise ValueError("URL feed wajib http(s)://")
+    host = parsed.hostname.strip().lower().rstrip(".")
+    if host == "localhost" or host.endswith(".localhost") or host.endswith(".local"):
+        raise ValueError(f"host feed tidak diizinkan: {host}")
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        ip = None
+    if ip is not None and not ip.is_global:
+        raise ValueError(f"alamat feed tidak diizinkan: {host}")
+    return url
+
+
 @bp.post("/feeds")
 def feed_save():
     data = _body()
@@ -461,6 +479,10 @@ def feed_save():
     feed_id = data.get("id")
     if not name or not url:
         return _bad("name dan url wajib")
+    try:
+        url = _validate_feed_url(url)
+    except ValueError as e:
+        return _bad(e)
     if version not in ("ipv4", "ipv6"):
         return _bad("version harus ipv4 atau ipv6")
 

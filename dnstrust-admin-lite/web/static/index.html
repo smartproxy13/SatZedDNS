@@ -207,7 +207,12 @@
           </div>
         </section>
         <section class="page-view" data-page="network">
-          <div class="page-header"><div><span class="overline">Host network</span><h1>Konfigurasi jaringan (ifupdown)</h1><p>Edit <code>/etc/network/interfaces</code>. Isi divalidasi sebelum ditulis, backup dibuat otomatis, dan penerapan langsung bisa memutus sesi SSH/dashboard.</p></div></div>
+          <div class="page-header"><div><span class="overline">Host network</span><h1>Konfigurasi jaringan (ifupdown)</h1><p>Edit <code>/etc/network/interfaces</code> dan <code>/etc/nftables.conf</code>. Isi divalidasi sebelum ditulis, backup dibuat otomatis, dan penerapan langsung bisa memutus sesi SSH/dashboard.</p></div></div>
+          <div class="lite-tabs" role="tablist" aria-label="Network interfaces">
+            <button type="button" class="lite-tab active" role="tab" aria-selected="true" data-network-tab="interfaces">Interfaces</button>
+            <button type="button" class="lite-tab" role="tab" aria-selected="false" data-network-tab="nftables">Firewall nftables</button>
+          </div>
+          <div data-network-panel="interfaces">
           <div class="settings-layout wide lite-stack">
             <article class="settings-card">
               <header><span class="setting-icon">⑥</span><div><h2>IPv6 host</h2><p>Mode <code>auto</code> memakai SLAAC dari RA router; <code>static</code> menulis alamat tetap. Hanya blok <code>inet6</code> yang diubah — IPv4 tidak disentuh.</p></div><span id="networkIpv6Status" class="form-status">—</span></header>
@@ -247,6 +252,51 @@
               </form>
             </article>
             <article class="settings-card"><header><span class="setting-icon">↺</span><div><h2>Backup</h2><p>Setiap penyimpanan menyimpan versi sebelumnya di direktori yang sama.</p></div></header><div id="networkBackups" class="lite-note">Memuat…</div></article>
+          </div>
+          </div>
+          <div data-network-panel="nftables" hidden>
+            <div class="settings-layout wide lite-stack">
+              <article class="settings-card">
+                <header><span class="setting-icon">⛨</span><div><h2>Firewall nftables</h2><p id="nftablesPath">—</p></div><span id="nftablesStatus" class="form-status">—</span></header>
+                <div class="lite-note" id="nftablesMeta">Memuat status nftables…</div>
+                <div id="nftablesNotice" class="lite-note" hidden></div>
+                <div class="lite-service-row">
+                  <button id="nftablesToggle" type="button" class="button subtle">Disable nftables</button>
+                  <span id="nftablesUnitState" class="lite-note">—</span>
+                </div>
+                <form id="nftablesForm">
+                  <div class="lite-note" id="nftablesMode"><strong>Default policy: drop</strong> — hanya port TCP/UDP di daftar + ICMP yang diizinkan; semua port lain ditolak. Rate limiting per IP memakai meter dinamis; IP yang melampaui batas masuk set <code>ban_tcp/ban_udp/ban_icmp</code> sementara dan dicatat di Activity log. Trafik pelanggan ke IP publik yang di-hijack (alias resolver) tidak dihitung kecuali DNS di port UDP/TCP 53.</div>
+                  <div class="lite-form-grid">
+                    <div class="field"><label for="nftPolicy">Default policy input</label><select id="nftPolicy"><option value="drop">drop — hanya port di daftar yang diizinkan</option><option value="accept">accept — izinkan semua port aktif di host</option></select><p>Dengan <code>drop</code>, pastikan SSH (2244), dashboard (9080), DNS (53), BGP (179) tetap ada di daftar port TCP/UDP di bawah.</p></div>
+                  </div>
+                  <div class="lite-form-grid">
+                    <div class="field"><label for="nftTcpRate">TCP koneksi baru (SYN) / menit / IP</label><input id="nftTcpRate" type="number" min="0" max="100000" step="1" value="60"><p>0 = nonaktif. Mencakup SSH, dashboard 9080, DNS TCP.</p></div>
+                    <div class="field"><label for="nftTcpBurst">Burst TCP (paket)</label><input id="nftTcpBurst" type="number" min="1" max="100000" step="1" value="20"></div>
+                  </div>
+                  <div class="lite-form-grid">
+                    <div class="field"><label for="nftUdpRate">UDP paket / detik / IP</label><input id="nftUdpRate" type="number" min="0" max="1000000" step="1" value="500"><p>0 = nonaktif. Mencakup DNS UDP/53.</p></div>
+                    <div class="field"><label for="nftUdpBurst">Burst UDP (paket)</label><input id="nftUdpBurst" type="number" min="1" max="1000000" step="1" value="200"></div>
+                  </div>
+                  <div class="lite-form-grid">
+                    <div class="field"><label for="nftIcmpRate">ICMP echo / detik / IP</label><input id="nftIcmpRate" type="number" min="0" max="100000" step="1" value="10"><p>0 = nonaktif.</p></div>
+                    <div class="field"><label for="nftIcmpBurst">Burst ICMP (paket)</label><input id="nftIcmpBurst" type="number" min="1" max="100000" step="1" value="5"></div>
+                  </div>
+                  <div class="lite-form-grid">
+                    <div class="field"><label for="nftBanTimeout">Durasi blokir (menit)</label><input id="nftBanTimeout" type="number" min="1" max="1440" step="1" value="15"></div>
+                    <div class="field"><label for="nftExempt">CIDR dikecualikan (satu per baris)</label><textarea id="nftExempt" rows="3" spellcheck="false" placeholder="127.0.0.0/8&#10;::1/128"></textarea></div>
+                  </div>
+                  <div class="lite-form-grid">
+                    <div class="field"><label for="nftTcpPorts">Port TCP diizinkan &amp; dibatasi</label><input id="nftTcpPorts" type="text" value="53, 179, 2244, 9080" spellcheck="false" placeholder="53, 179, 2244, 9080"><p>Pisah koma/spasi. Kosongkan = semua port TCP. 179 = BGP (BIRD), 2244 = SSH, 9080 = dashboard.</p></div>
+                    <div class="field"><label for="nftUdpPorts">Port UDP diizinkan &amp; dibatasi</label><input id="nftUdpPorts" type="text" value="53" spellcheck="false" placeholder="53"><p>Pisah koma/spasi. Kosongkan = semua port UDP.</p></div>
+                  </div>
+                  <details class="lite-details"><summary>Pratinjau ruleset yang akan ditulis</summary><textarea id="nftablesContent" class="lite-code" rows="16" readonly spellcheck="false"></textarea></details>
+                  <div class="warning-note"><strong>Hati-hati</strong><span>Menerapkan ruleset bisa memutus akses SSH/dashboard bila batas terlalu ketat. Simpan tanpa centang <em>Terapkan sekarang</em> untuk review dulu.</span></div>
+                  <label class="lite-check"><input id="nftablesApply" type="checkbox"> Terapkan sekarang (reload/start <code>nftables.service</code>)</label>
+                  <footer><span id="nftablesHint">Perubahan disimpan ke <code>/etc/nftables.conf</code>; backup otomatis.</span><button class="button primary" type="submit">Simpan nftables</button></footer>
+                </form>
+              </article>
+              <article class="settings-card"><header><span class="setting-icon">↺</span><div><h2>Backup nftables</h2><p>Versi sebelumnya disimpan di direktori yang sama.</p></div></header><div id="nftablesBackups" class="lite-note">Memuat…</div></article>
+            </div>
           </div>
         </section>
         <section class="page-view" data-page="domain-test">

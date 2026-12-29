@@ -363,7 +363,16 @@ func (c interfacesConfig) names() []string { return c.order }
 var (
 	ifaceStanzaRE = regexp.MustCompile(`^iface\s+(\S+)\s+(inet6?)\s+(\S+)$`)
 	topKeywordRE  = regexp.MustCompile(`^(auto|allow-hotplug|allow-auto|iface|source|source-directory|mapping|alias)\b`)
+	// ifaceNameRE membatasi nama interface pada karakter yang lazim di Linux
+	// (IFNAMSIZ 15 karakter). Nama interface ikut ditulis ke berkas config dan
+	// dipakai memanggil `ip`; tanpa allowlist, karakter shell seperti `;`, `$`,
+	// atau backtick bisa lolos ke argumen perintah.
+	ifaceNameRE = regexp.MustCompile(`^[A-Za-z0-9_.:@-]{1,15}$`)
 )
+
+// validIfaceName melaporkan apakah nama interface aman dipakai di config dan
+// argumen perintah.
+func validIfaceName(name string) bool { return ifaceNameRE.MatchString(name) }
 
 // validateInterfaces memeriksa struktur ifupdown: keyword top-level yang
 // dikenal, stanza iface lengkap, alamat CIDR valid, dan opsi hanya berada di
@@ -583,7 +592,7 @@ func activeIfaceChanged(oldCfg, next interfacesConfig) (bool, string) {
 
 // activeInterface membaca interface + alamat IPv4 yang dipakai default route.
 func activeInterface() (string, string) {
-	out, err := exec.Command("sh", "-c", "ip -4 route show default 2>/dev/null | head -1").Output()
+	out, err := exec.Command("ip", "-4", "route", "show", "default").Output()
 	if err != nil {
 		return "", ""
 	}
@@ -597,12 +606,20 @@ func activeInterface() (string, string) {
 	if iface == "" {
 		return "", ""
 	}
-	addrOut, err := exec.Command("sh", "-c",
-		fmt.Sprintf("ip -4 -o addr show dev %s 2>/dev/null | awk '{print $4}' | head -1", iface)).Output()
+	// exec tanpa shell: nama interface berasal dari output kernel, tetapi
+	// membangun perintah lewat `sh -c` tetap membuka celah injeksi bila nilainya
+	// berubah. Ambil kolom alamat langsung dari `ip -o`.
+	addrOut, err := exec.Command("ip", "-4", "-o", "addr", "show", "dev", iface).Output()
 	if err != nil {
 		return iface, ""
 	}
-	return iface, strings.TrimSpace(string(addrOut))
+	for _, line := range strings.Split(strings.TrimSpace(string(addrOut)), "\n") {
+		columns := strings.Fields(line)
+		if len(columns) >= 4 {
+			return iface, columns[3]
+		}
+	}
+	return iface, ""
 }
 
 func serviceState(unit string) string {

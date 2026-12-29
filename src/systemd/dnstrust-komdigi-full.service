@@ -6,6 +6,13 @@ Wants=network-online.target
 Requires=dnstrust-unbound.service
 
 [Service]
+# Hardening dasar: unit ini root tetapi tidak butuh akses home/kernel/module.
+NoNewPrivileges=yes
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
 Type=oneshot
 # Unit ini dipakai dua jalur: timer harian dnstrust-komdigi-full.timer dan
 # tombol "Sinkron penuh (AXFR)" di dashboard. --full melewati gerbang serial

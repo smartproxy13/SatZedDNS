@@ -7,6 +7,11 @@ export PATH
 SOURCE_URL=${SOURCE_URL:-https://trustpositif.komdigi.go.id/assets/db/domains_isp}
 SOURCE_NAME=${SOURCE_NAME:-domains_isp}
 DBDIR=${DBDIR:-/var/lib/dnstrust}
+# ROOT_STATE menyimpan berkas kendali milik root (lock, stage, pending).
+# Direktori ini HARUS dimiliki root (0700) dan TIDAK boleh writable oleh user
+# service `dnstrust`: kalau tidak, user tersebut bisa mengganti lock/stage
+# dengan symlink dan membuat script root menulis/menghapus berkas sembarang.
+ROOT_STATE=${DNSTRUST_ROOT_STATE:-/var/lib/dnstrust-root}
 SOURCES_DIR=${SOURCES_DIR:-/etc/unbound/blacklist-sources.d}
 UPDATE_MODE=${UPDATE_MODE:-feed}
 MANUAL_FILE=${MANUAL_FILE:-$DBDIR/manual-blacklist.tsv}
@@ -39,8 +44,6 @@ TLD_LIST_URL=${TLD_LIST_URL:-https://data.iana.org/TLD/tlds-alpha-by-domain.txt}
 TLD_REFRESH_DAYS=${TLD_REFRESH_DAYS:-7}
 DN_COMMAND=${DN_COMMAND:-/usr/local/sbin/dnstrust-control}
 BLCREATE_COMMAND=${BLCREATE_COMMAND:-blcreate}
-PERSIST_COMMAND=${PERSIST_COMMAND:-}
-PERSIST_DIR=${PERSIST_DIR:-}
 LOCK_HOLD_SECONDS=${LOCK_HOLD_SECONDS:-0}
 FAULT_POINT=${FAULT_POINT:-}
 
@@ -68,11 +71,11 @@ PREVIOUS_MANUAL_REJECTED="$DBDIR/manual-blacklist.rejected.previous"
 
 # Generasi kedua: dipakai bila generasi pertama (previous) ternyata tidak sehat.
 
-PENDING="$DBDIR/.activation.pending"
+PENDING="$ROOT_STATE/.activation.pending"
 MANUAL_PENDING="$DBDIR/.manual.pending"
 MANUAL_STATUS="$DBDIR/manual-blacklist.status"
-LOCK=${LOCK_FILE:-/etc/unbound/run/update-blacklist.lock}
-STAGE="$DBDIR/.update-stage.$$"
+LOCK=${LOCK_FILE:-$ROOT_STATE/update-blacklist.lock}
+STAGE="$ROOT_STATE/.update-stage.$$"
 MERGE_RAW="$STAGE/feed.raw"
 LIST_NEW="$STAGE/trust.feed"
 MERGED_NEW="$STAGE/trust.txt"
@@ -173,8 +176,18 @@ validate_uint() {
 cleanup_stage() {
     stage_dir=$1
     case "$stage_dir" in
-        "$DBDIR"/.update-stage.*) ;;
+        "$ROOT_STATE"/.update-stage.*) ;;
         *) return ;;
+    esac
+    # Tolak path dengan komponen `..` atau subdirektori: glob `*` pada case
+    # mencocokkan `/`, sehingga stage palsu (dari berkas pending yang bisa
+    # ditulis pihak lain) bisa menunjuk ke luar ROOT_STATE.
+    case "$stage_dir" in
+        *..*|*//*) return ;;
+    esac
+    stage_suffix=${stage_dir#"$ROOT_STATE"/.update-stage.}
+    case "$stage_suffix" in
+        ""|*/*) return ;;
     esac
     rm -f "$stage_dir"/*.raw "$stage_dir"/*.parsed "$stage_dir"/*.domains \
         "$stage_dir"/*.headers "$stage_dir"/*.rejected "$stage_dir"/*.curl.err \
@@ -201,18 +214,29 @@ restore_file() {
     fi
 }
 
-persist_state() {
-    [ -n "$PERSIST_COMMAND" ] || return 0
-    /bin/sh -c "$PERSIST_COMMAND"
+# set_pair_paths PAIR: set active/previous/previous2 tanpa eval.
+set_pair_paths() {
+    case "$1" in
+        CDB)            active=$ACTIVE_CDB;            previous=$PREVIOUS_CDB ;;
+        RAW)            active=$ACTIVE_RAW;            previous=$PREVIOUS_RAW ;;
+        FEED)           active=$ACTIVE_FEED;           previous=$PREVIOUS_FEED ;;
+        LIST)           active=$ACTIVE_LIST;           previous=$PREVIOUS_LIST ;;
+        REJECTED)       active=$ACTIVE_REJECTED;       previous=$PREVIOUS_REJECTED ;;
+        METADATA)       active=$ACTIVE_METADATA;       previous=$PREVIOUS_METADATA ;;
+        COUNT)          active=$ACTIVE_COUNT;          previous=$PREVIOUS_COUNT ;;
+        ETAG)           active=$ACTIVE_ETAG;           previous=$PREVIOUS_ETAG ;;
+        LASTCHECK)      active=$ACTIVE_LASTCHECK;      previous=$PREVIOUS_LASTCHECK ;;
+        MANUAL_REJECTED) active=$ACTIVE_MANUAL_REJECTED; previous=$PREVIOUS_MANUAL_REJECTED ;;
+        *)              return 1 ;;
+    esac
+    previous2="${previous}.previous2"
 }
 
 # Naikkan generasi: previous -> previous2, aktif -> previous. Dipanggil tepat
 # sebelum file aktif diganti, sehingga sebelumnya SIMPAN dua generasi terakhir.
 rotate_previous_generation() {
     for pair in CDB RAW FEED LIST REJECTED METADATA COUNT ETAG LASTCHECK MANUAL_REJECTED; do
-        eval "active=\$ACTIVE_$pair"
-        eval "previous=\$PREVIOUS_$pair"
-        eval "previous2=\${PREVIOUS_$pair}.previous2"
+        set_pair_paths "$pair" || continue
         rm -f "$previous2"
         if [ -f "$previous" ]; then
             mv "$previous" "$previous2"
@@ -235,9 +259,7 @@ restore_previous2() {
         mv "$ACTIVE_CDB" "$DBDIR/blacklist.db.failed"
     fi
     for pair in CDB RAW FEED LIST REJECTED METADATA COUNT ETAG LASTCHECK MANUAL_REJECTED; do
-        eval "active=\$ACTIVE_$pair"
-        eval "previous=\$PREVIOUS_$pair"
-        eval "previous2=\${PREVIOUS_$pair}.previous2"
+        set_pair_paths "$pair" || continue
         # Only touch pairs yang punya cadangan kedua; file lain (mis. feed yang
         # sengaja kosong) tidak boleh ikut dihapus.
         if [ ! -f "$previous2" ]; then
@@ -303,10 +325,6 @@ rollback_previous() {
         fi
         log "WARN rollback aktif tetapi health check masih gagal"
     fi
-    if ! persist_state; then
-        fail "rollback aktif tetapi persistence sync gagal"
-    fi
-
     pending_stage=$(sed -n 's/^stage=//p' "$PENDING" 2>/dev/null || true)
     rm -f "$PENDING"
     if [ -n "$pending_stage" ]; then
@@ -542,6 +560,7 @@ collect_sources() {
             SOURCE_KIND="http"
             SOURCE_MIN_DOMAINS=""
             SOURCE_MIN_BYTES=""
+            SOURCE_SHA256=""
             # shellcheck disable=SC1090
             . "$conf"
             [ "$SOURCE_ENABLED" = "1" ] || continue
@@ -550,10 +569,18 @@ collect_sources() {
             case "$name" in
                 *[!a-z0-9_-]*) fail "nama sumber tidak valid: $name" ;;
             esac
-            printf '%s|%s|%s|%s|%s|%s\n' \
+            # Hash pin opsional: bila diisi wajib sha256 hex 64 karakter.
+            case "$SOURCE_SHA256" in
+                "") ;;
+                *[!a-f0-9]*) fail "SOURCE_SHA256 $name mengandung karakter tidak valid" ;;
+                *)
+                    [ "${#SOURCE_SHA256}" -eq 64 ] || fail "SOURCE_SHA256 $name harus 64 karakter hex"
+                    ;;
+            esac
+            printf '%s|%s|%s|%s|%s|%s|%s\n' \
                 "$name" "$SOURCE_URL" "${SOURCE_FORMAT:-auto}" \
                 "${SOURCE_MIN_DOMAINS:-}" "${SOURCE_MIN_BYTES:-}" \
-                "${SOURCE_KIND:-http}" >> "$SOURCES_LIST"
+                "${SOURCE_KIND:-http}" "$SOURCE_SHA256" >> "$SOURCES_LIST"
             enabled=$((enabled + 1))
         done
     fi
@@ -596,7 +623,7 @@ reuse_feed() {
 
     collect_sources
 
-    while IFS='|' read -r name url format _src_min_domains _src_min_bytes _kind; do
+    while IFS='|' read -r name url format _src_min_domains _src_min_bytes _kind _sha; do
         [ -n "$name" ] || continue
         merge_source_cache "$name" || fail "cache sumber $name tidak ada; jalankan update penuh sekali"
         SOURCES_OK=$((SOURCES_OK + 1))
@@ -621,6 +648,11 @@ source.$name.status=cached"
 # --ingest=NAME: validasi daftar mentah (mis. hasil AXFR komdigi-sync), simpan
 # sebagai cache per-sumber, lalu CDB dibangun lewat jalur build-only.
 ingest_feed() {
+    # Nama sumber hanya boleh satu komponen aman; tanpa ini `--ingest=../../x`
+    # membuat script root menulis/memindahkan berkas di luar direktori state.
+    case "$INGEST_SOURCE" in
+        ""|*[!a-z0-9_-]*) fail "nama ingest tidak valid: $INGEST_SOURCE" ;;
+    esac
     ingest="$SOURCES_STATE/$INGEST_SOURCE.ingest"
     [ -s "$ingest" ] || fail "file ingest kosong: $ingest"
     mkdir -p "$SOURCES_STATE"
@@ -665,12 +697,13 @@ fetch_feed() {
 
     collect_sources
 
-    while IFS='|' read -r name url format src_min_domains src_min_bytes kind; do
+    while IFS='|' read -r name url format src_min_domains src_min_bytes kind src_sha256; do
         [ -n "$name" ] || continue
         [ -n "$format" ] || format=auto
         [ -n "$src_min_domains" ] || src_min_domains=0
         [ -n "$src_min_bytes" ] || src_min_bytes=0
         [ -n "$kind" ] || kind=http
+        [ -n "$src_sha256" ] || src_sha256=""
 
         # Sumber berjenis axfr tidak pernah diunduh di sini: isinya berasal dari
         # dnstrust-komdigi-sync (SOA serial + AXFR) yang menulis cache per-sumber.
@@ -785,9 +818,15 @@ source.$name.status=cached"
         elif [ "$http_code" = "200" ]; then
             raw_bytes=$(wc -c < "$raw")
             raw_domains=$(wc -l < "$raw")
+            raw_sha256=$(sha256sum "$raw" | awk '{print $1}')
             # Diagnostik: sumber ter-unduh tapi tertahan guard harus kelihatan jelas.
             log "source $name downloaded: bytes=$raw_bytes lines=$raw_domains min_bytes=$src_min_bytes"
-            if [ "$raw_bytes" -lt "$src_min_bytes" ]; then
+            # Integritas: bila SOURCE_SHA256 diisi, isi unduhan wajib cocok
+            # persis. Mismatch memakai cache last-known-good (status degraded)
+            # dan tidak pernah mengganti cache dengan isi yang tidak terverifikasi.
+            if [ -n "$src_sha256" ] && [ "$raw_sha256" != "$src_sha256" ]; then
+                fetch_error="sha256 mismatch: expected $src_sha256 got $raw_sha256"
+            elif [ "$raw_bytes" -lt "$src_min_bytes" ]; then
                 fetch_error="download $raw_bytes bytes < minimum $src_min_bytes"
             elif head -c 4096 "$raw" | grep -Eiq '<html|<!doctype|access denied'; then
                 fetch_error="response looks like HTML"
@@ -808,6 +847,9 @@ source.$name.status=cached"
                     RAW_BYTES_TOTAL=$((RAW_BYTES_TOTAL + raw_bytes))
                     RAW_DOMAINS_TOTAL=$((RAW_DOMAINS_TOTAL + raw_domains))
                     REJECTED_TOTAL=$((REJECTED_TOTAL + parsed_rejected))
+                    if [ -n "$src_sha256" ]; then
+                        log "source $name sha256 verified ($raw_sha256)"
+                    fi
                     if [ -s "$etag.tmp" ]; then
                         mv "$etag.tmp" "$etag"
                     fi
@@ -907,7 +949,8 @@ if [ "$UPDATE_MODE" = "manual" ] && [ "${MANUAL_LOOP:-1}" = "1" ]; then
     exit 0
 fi
 
-mkdir -p "$DBDIR" "$(dirname "$LOCK")"
+mkdir -p "$DBDIR" "$ROOT_STATE" "$(dirname "$LOCK")"
+chmod 0700 "$ROOT_STATE" 2>/dev/null || true
 validate_uint MIN_BYTES "$MIN_BYTES"
 validate_uint MIN_DOMAINS "$MIN_DOMAINS"
 validate_uint MIN_FREE_BYTES "$MIN_FREE_BYTES"
@@ -961,17 +1004,6 @@ fi
 free_bytes=$((free_kb * 1024))
 if [ "$free_bytes" -lt "$MIN_FREE_BYTES" ]; then
     fail "insufficient free space: $free_bytes bytes, minimum $MIN_FREE_BYTES"
-fi
-if [ -n "$PERSIST_DIR" ]; then
-    [ -d "$PERSIST_DIR" ] || fail "persistence directory not found: $PERSIST_DIR"
-    persist_free_kb=$(df -Pk "$PERSIST_DIR" | awk 'NR==2 {print $4}')
-    case "$persist_free_kb" in
-        ''|*[!0-9]*) fail "unable to determine persistence free space" ;;
-    esac
-    persist_free_bytes=$((persist_free_kb * 1024))
-    if [ "$persist_free_bytes" -lt "$MIN_FREE_BYTES" ]; then
-        fail "insufficient persistence space: $persist_free_bytes bytes, minimum $MIN_FREE_BYTES"
-    fi
 fi
 
 mkdir "$STAGE"
@@ -1069,9 +1101,6 @@ manual_domains=$MANUAL_COUNT
 EOF
     mv "$ACTIVE_LASTCHECK.tmp" "$ACTIVE_LASTCHECK"
     rm -f "$DBDIR/blacklist.db.failed"
-    if ! persist_state; then
-        fail "content unchanged but persistence sync failed"
-    fi
     log "content unchanged: feed_sha256=$FEED_SHA256 manual_sha256=$MANUAL_SHA256"
     activity_event update_blacklist success "Tidak ada perubahan daftar (sha256 sama)" \
         "trigger=$TRIGGER active=$ACTIVE_DOMAINS feed=$FEED_DOMAINS"
@@ -1199,10 +1228,6 @@ result=activated
 manual_domains=$MANUAL_COUNT$SOURCE_STATUS_LINES
 EOF
 mv "$ACTIVE_LASTCHECK.tmp" "$ACTIVE_LASTCHECK"
-if ! persist_state; then
-    rollback_previous "persistence sync failed"
-    fail "new database could not be persisted"
-fi
 rm -f "$PENDING"
 
 if [ "$UPDATE_MODE" = "manual" ]; then

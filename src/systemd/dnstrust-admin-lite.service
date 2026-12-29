@@ -11,6 +11,14 @@ ExecStart=/usr/local/sbin/dnstrust-admin-lite serve
 Restart=on-failure
 RestartSec=3s
 UMask=0027
+# Hardening: dashboard butuh root untuk menulis config unbound/network dan
+# memanggil systemctl, jadi batasi permukaan yang bisa dijangkau proses.
+NoNewPrivileges=yes
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
 
 [Install]
 WantedBy=multi-user.target

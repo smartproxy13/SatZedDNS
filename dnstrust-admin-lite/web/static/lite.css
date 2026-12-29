@@ -47,3 +47,16 @@
 .rtbh-chip{display:inline-block;padding:1px 7px;border:1px solid var(--border);border-radius:999px;background:var(--surface-soft);color:var(--muted);font-size:10px;font-weight:750;letter-spacing:.05em;text-transform:uppercase;white-space:nowrap}
 .rtbh-chip.ibgp{color:var(--green);border-color:color-mix(in srgb,var(--green) 34%,var(--border));background:color-mix(in srgb,var(--green) 9%,transparent)}
 .rtbh-chip.ebgp{color:var(--amber);border-color:color-mix(in srgb,var(--amber) 34%,var(--border));background:color-mix(in srgb,var(--amber) 10%,transparent)}
+
+/* Tab sub-menu di halaman Network interfaces (Interfaces / Firewall nftables). */
+.lite-tabs{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 16px;border-bottom:1px solid var(--border,#23303d);padding-bottom:10px}
+.lite-tab{appearance:none;border:1px solid var(--border,#23303d);background:var(--surface-soft,#0f1a24);color:var(--muted,#8b98a9);border-radius:8px;padding:8px 14px;font-size:12.5px;font-weight:650;cursor:pointer}
+.lite-tab:hover{color:var(--text,#e6edf3)}
+.lite-tab.active{color:#f6821f;border-color:color-mix(in srgb,#f6821f 45%,var(--border,#23303d));background:color-mix(in srgb,#f6821f 12%,transparent)}
+.lite-tab:focus-visible{outline:2px solid #f6821f;outline-offset:2px}
+.lite-code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;line-height:1.45;white-space:pre;tab-size:2}
+.lite-details{margin:10px 0;border:1px solid var(--border,#23303d);border-radius:8px;padding:8px 10px;background:var(--surface-soft,#0f1a24)}
+.lite-details summary{cursor:pointer;color:var(--muted,#8b98a9);font-size:12px;font-weight:650}
+.lite-details textarea{margin-top:8px;width:100%;box-sizing:border-box}
+.lite-service-row{display:flex;gap:10px;align-items:center;margin:10px 0}
+.lite-service-row #nftablesToggle{white-space:nowrap}

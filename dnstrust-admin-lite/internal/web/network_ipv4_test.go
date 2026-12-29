@@ -9,6 +9,19 @@ import (
 	"testing"
 )
 
+// Nama interface dengan karakter shell atau path harus ditolak: nilainya
+// masuk ke /etc/network/interfaces dan argumen perintah `ip`.
+func TestSetIPv4StanzaRejectsUnsafeIface(t *testing.T) {
+	for _, iface := range []string{"eth0;id", "eth0|sh", "$(reboot)", "../etc", "eth 0", "nama-interface-panjang-sekali"} {
+		if _, err := setIPv4Stanza("", iface, "dhcp", "", "", ""); err == nil {
+			t.Fatalf("iface %q seharusnya ditolak", iface)
+		}
+	}
+	if _, err := setIPv4Stanza("", "eth0.100", "dhcp", "", "", ""); err != nil {
+		t.Fatalf("iface normal ditolak: %v", err)
+	}
+}
+
 func TestSetIPv4StanzaReplacesBlock(t *testing.T) {
 	src := "allow-hotplug ens192\niface ens192 inet static\n\taddress 192.0.2.10/24\n\tgateway 192.0.2.1\n" +
 		"\t# komentar lama\n\tdns-nameservers 1.1.1.1\n"
